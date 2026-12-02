@@ -19,6 +19,9 @@ namespace Testbench.Model
 
     public class AppConfig
     {
+        /// <summary>配置结构版本，用于老配置迁移。</summary>
+        public int ConfigVersion { get; set; }
+
         public SerialConfig Serial { get; set; } = new SerialConfig();
         public RollerConfig Roller { get; set; } = new RollerConfig();
         public MotorConfig Motor { get; set; } = new MotorConfig();
@@ -103,6 +106,24 @@ namespace Testbench.Model
             Ui ??= new UiConfig();
             Work ??= new WorkConfig();
 
+            // 旧版本配置（电机参数还是占位的 1kW/3000rpm）升级为新电机样本默认值，只做一次。
+            if (ConfigVersion < 3)
+            {
+                bool legacyMotor = Math.Abs(Motor.RatedPowerKw - 1.0) < 0.001
+                                   && Math.Abs(Motor.RatedSpeedRpm - 3000) < 0.5
+                                   && Motor.RatedTorqueNm < 0.01;
+                if (legacyMotor || string.IsNullOrWhiteSpace(Motor.Model))
+                {
+                    Motor.Model = "ISMG1-12D20CD-A334FA";
+                    Motor.RatedPowerKw = 10.5;
+                    Motor.RatedSpeedRpm = 2000;
+                    Motor.RatedTorqueNm = 50;
+                    Motor.RatedCurrentA = 20.8;
+                }
+
+                ConfigVersion = 3;
+            }
+
             if (Work.TargetSpeedKmh < 0 || Work.TargetSpeedKmh > 300) Work.TargetSpeedKmh = 30;
             if (Work.DragTorqueNm < 0 || Work.DragTorqueNm > 300) Work.DragTorqueNm = 2;
 
@@ -112,8 +133,8 @@ namespace Testbench.Model
             if (Drive.PollIntervalMs < 50) Drive.PollIntervalMs = 200;
             if (Drive.TimeoutMs < 50) Drive.TimeoutMs = 150;
             if (Drive.Retries < 0) Drive.Retries = 2;
-            if (Motor.RatedSpeedRpm <= 0) Motor.RatedSpeedRpm = 3000;
-            if (Motor.RatedPowerKw <= 0) Motor.RatedPowerKw = 1.0;
+            if (Motor.RatedSpeedRpm <= 0) Motor.RatedSpeedRpm = 2000;
+            if (Motor.RatedPowerKw <= 0) Motor.RatedPowerKw = 10.5;
             if (Motor.RatedTorqueNm < 0) Motor.RatedTorqueNm = 0;
             if (Safety.MaxSpeedKmh <= 0) Safety.MaxSpeedKmh = 120;
             if (Safety.DirectionSwitchSpeedRpm <= 0) Safety.DirectionSwitchSpeedRpm = 5;
@@ -153,14 +174,20 @@ namespace Testbench.Model
 
     public class MotorConfig
     {
+        /// <summary>电机型号（仅作标识，不影响控制）。</summary>
+        public string Model { get; set; } = "ISMG1-12D20CD-A334FA";
+
         /// <summary>电机额定功率 kW，用于由额定转矩换算机械功率。</summary>
-        public double RatedPowerKw { get; set; } = 1.0;
+        public double RatedPowerKw { get; set; } = 10.5;
 
         /// <summary>电机额定转速 rpm。</summary>
-        public double RatedSpeedRpm { get; set; } = 3000.0;
+        public double RatedSpeedRpm { get; set; } = 2000.0;
 
         /// <summary>电机额定转矩 N·m；填 0 表示由额定功率 / 额定转速自动计算。</summary>
-        public double RatedTorqueNm { get; set; } = 0.0;
+        public double RatedTorqueNm { get; set; } = 50.0;
+
+        /// <summary>额定电流 A（样本值，仅作参考）。</summary>
+        public double RatedCurrentA { get; set; } = 20.8;
 
         /// <summary>生效的额定转矩。</summary>
         [JsonIgnore]

@@ -333,6 +333,11 @@
                                 <TextBlock Style="{StaticResource SectionTitle}" Text="电机参数" />
                             </DockPanel>
 
+                            <TextBlock
+                                Margin="0,-4,0,10"
+                                Style="{StaticResource XHint}"
+                                Text="{Binding MotorSummary}" />
+
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -438,7 +443,8 @@
                                         MinWidth="96"
                                         Command="{Binding SaveConfigCommand}"
                                         Content="保存配置"
-                                        Style="{StaticResource XGhostButton}" />
+                                        Style="{StaticResource XGhostButton}"
+                                        ToolTip="保存到 %LOCALAPPDATA%\Testbench\config.json（快捷键 Ctrl+S）" />
                                     <Button
                                         MinWidth="96"
                                         Margin="8,0,0,0"

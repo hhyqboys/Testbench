@@ -16,6 +16,15 @@
     UseLayoutRounding="True"
     WindowStartupLocation="CenterScreen"
     mc:Ignorable="d">
+
+    <Window.InputBindings>
+        <!--  应用内随时按 Ctrl+S 保存配置  -->
+        <KeyBinding
+            Key="S"
+            Command="{Binding operationViewModel.SaveConfigCommand}"
+            Modifiers="Control" />
+    </Window.InputBindings>
+
     <Grid>
         <view:OperationView DataContext="{Binding operationViewModel}" />
     </Grid>

@@ -236,6 +236,28 @@ namespace Testbench.ViewModels
         public double EffectiveRatedTorqueNm => Config.Motor.EffectiveRatedTorqueNm;
 
         private double _ratedPowerKw;
+
+        private string _motorModel = "ISMG1-12D20CD-A334FA";
+
+        /// <summary>电机型号，仅作标识与记录。</summary>
+        public string MotorModel
+        {
+            get => _motorModel;
+            set
+            {
+                if (SetField(ref _motorModel, value))
+                {
+                    Config.Motor.Model = value;
+                    OnPropertyChanged(nameof(MotorSummary));
+                }
+            }
+        }
+
+        /// <summary>型号 + 额定电流，显示在电机参数卡片上。</summary>
+        public string MotorSummary => string.IsNullOrWhiteSpace(MotorModel)
+            ? ""
+            : $"{MotorModel} · 额定电流 {Config.Motor.RatedCurrentA:F1} A";
+
         public double RatedPowerKw
         {
             get => _ratedPowerKw;
@@ -472,6 +494,7 @@ namespace Testbench.ViewModels
             _targetSpeedKmh = Config.Work.TargetSpeedKmh;
             _dragTorqueNm = Config.Work.DragTorqueNm;
             _ratedPowerKw = Config.Motor.RatedPowerKw;
+            _motorModel = Config.Motor.Model;
             _ratedSpeedRpm = Config.Motor.RatedSpeedRpm;
             _ratedTorqueNm = Config.Motor.RatedTorqueNm;
             _controlFramesOnly = Config.Ui.ControlFramesOnly;
@@ -1258,6 +1281,7 @@ namespace Testbench.ViewModels
             Config.Work.Mode = Mode;
             Config.Work.TargetSpeedKmh = TargetSpeedKmh;
             Config.Work.DragTorqueNm = DragTorqueNm;
+            Config.Motor.Model = MotorModel;
             Config.Roller.DiameterMm = RollerDiameterMm;
             Config.Ui.ControlFramesOnly = ControlFramesOnly;
             Config.Ui.Simulation = Simulation;
