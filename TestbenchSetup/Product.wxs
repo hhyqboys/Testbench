@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <!--
+    Testbench 滚筒试验台 安装包
+    - Version 来自 .wixproj 的 InstallerVersion（$(var.Version)）
+    - perMachine：装到 Program Files\Testbench，需要管理员权限
+    - UpgradeCode 沿用旧包，可自动覆盖升级
+  -->
+  <Package Name="Testbench 滚筒试验台"
+           Manufacturer="HHYQ"
+           Version="$(var.Version)"
+           UpgradeCode="13137703-0C7A-4E10-B404-C9934FD9C9C3"
+           Scope="perMachine">
+
+    <SummaryInformation Description="Testbench 摩托车后轮滚筒试验台上位机" Manufacturer="HHYQ" />
+
+    <!-- 安装新版前自动卸载旧版；降级提示走本地化字符串 -->
+    <MajorUpgrade DowngradeErrorMessage="!(loc.DowngradeError)" />
+
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- 程序图标：快捷方式与“应用和功能”列表共用 -->
+    <Icon Id="Testbench.ico" SourceFile="Resources\Testbench.ico" />
+    <Property Id="ARPPRODUCTICON" Value="Testbench.ico" />
+    <Property Id="ARPCOMMENTS" Value="摩托车后轮滚筒试验台：实时转速 / 转矩 / 功率，拖行与被拖行双模式" />
+
+    <!-- 许可协议路径来自 .wxl -->
+    <WixVariable Id="WixUILicenseRtf" Value="!(loc.License)" />
+
+    <!-- 安装完成后启动一次（升级、卸载不触发） -->
+    <CustomAction Id="LaunchApplication"
+                  Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[INSTALLFOLDER]Testbench.exe&quot;"
+                  Execute="immediate"
+                  Return="asyncNoWait" />
+    <InstallExecuteSequence>
+      <Custom Action="LaunchApplication" After="InstallFinalize" Condition="NOT Installed AND NOT REMOVE" />
+    </InstallExecuteSequence>
+
+    <Feature Id="Main" Title="Testbench 滚筒试验台" Level="1">
+      <ComponentGroupRef Id="TestbenchFiles" />
+      <ComponentGroupRef Id="StartMenuShortcuts" />
+      <ComponentGroupRef Id="DesktopShortcuts" />
+    </Feature>
+
+    <!-- 标准界面：欢迎 → 许可协议 → 选择安装目录 → 进度 → 完成 -->
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+
+  </Package>
+
+  <!-- 安装目录：Program Files\Testbench -->
+  <Fragment>
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Testbench" />
+    </StandardDirectory>
+  </Fragment>
+
+  <!-- 开始菜单目录 -->
+  <Fragment>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="Testbench" />
+    </StandardDirectory>
+  </Fragment>
+
+  <Fragment>
+    <StandardDirectory Id="DesktopFolder" />
+  </Fragment>
+
+  <!-- 开始菜单：主程序 + 卸载入口 -->
+  <Fragment>
+    <ComponentGroup Id="StartMenuShortcuts" Directory="ApplicationProgramsFolder">
+      <Component Id="ApplicationShortcut" Guid="*">
+        <Shortcut Id="ApplicationStartMenuShortcut"
+                  Name="Testbench 滚筒试验台"
+                  Description="摩托车后轮滚筒试验台上位机"
+                  Target="[INSTALLFOLDER]Testbench.exe"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="Testbench.ico"
+                  IconIndex="0" />
+        <Shortcut Id="UninstallShortcut"
+                  Name="卸载 Testbench"
+                  Description="卸载 Testbench 滚筒试验台"
+                  Target="[System64Folder]msiexec.exe"
+                  Arguments="/x [ProductCode]" />
+        <RemoveFolder Id="RemoveApplicationProgramsFolder" On="uninstall" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\HHYQ\Testbench"
+                       Name="installed"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+
+  <!-- 桌面快捷方式 -->
+  <Fragment>
+    <ComponentGroup Id="DesktopShortcuts" Directory="DesktopFolder">
+      <Component Id="DesktopShortcut" Guid="*">
+        <Shortcut Id="DesktopShortcut"
+                  Name="Testbench 滚筒试验台"
+                  Description="摩托车后轮滚筒试验台上位机"
+                  Target="[INSTALLFOLDER]Testbench.exe"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="Testbench.ico"
+                  IconIndex="0" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\HHYQ\Testbench"
+                       Name="desktopshortcut"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+
+</Wix>

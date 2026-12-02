@@ -1,0 +1,87 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+
+  <!-- ============================================================ -->
+  <!-- 安装包版本号：改这一处即可，全项目统一生效                    -->
+  <!-- 格式：主版本.次版本.修订号.构建号                            -->
+  <!-- ============================================================ -->
+  <PropertyGroup>
+    <InstallerVersion Condition="'$(InstallerVersion)' == ''">1.0.13.0</InstallerVersion>
+  </PropertyGroup>
+
+  <!-- 默认平台：未指定或 AnyCPU 时自动使用 x64 -->
+  <PropertyGroup>
+    <Platform Condition=" '$(Platform)' == '' Or '$(Platform)' == 'AnyCPU' ">x64</Platform>
+  </PropertyGroup>
+
+  <!-- 语言：只出中文包；需要英文包时改成 zh-CN;en-US -->
+  <PropertyGroup>
+    <Cultures Condition="'$(Cultures)' == ''">zh-CN</Cultures>
+  </PropertyGroup>
+
+  <!-- 统一编译常量，供 Product.wxs 用 $(var.Version) 引用 -->
+  <PropertyGroup>
+    <DefineConstants>$(DefineConstants);Version=$(InstallerVersion)</DefineConstants>
+  </PropertyGroup>
+
+  <!--
+    主项目目标框架（升级 .NET 版本时同步修改此值及下方 HarvestDirectory 路径）
+    Testbench 为 WPF + net8.0-windows
+  -->
+  <PropertyGroup>
+    <_MainTargetFramework>net8.0-windows</_MainTargetFramework>
+    <_MainOutputDir>..\bin\$(Configuration)\$(_MainTargetFramework)\</_MainOutputDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WixToolset.Heat" Version="5.0.2" />
+    <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="Resources\Testbench.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="License\License.zh-cn.rtf" />
+    <None Include="License\License.en-us.rtf" />
+  </ItemGroup>
+
+  <!--
+    项目引用：只用于建立构建顺序，不引用程序集、不自动收获输出
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\Testbench.csproj">
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <SkipGetTargetFrameworkProperties>true</SkipGetTargetFrameworkProperties>
+      <DoNotHarvest>true</DoNotHarvest>
+    </ProjectReference>
+  </ItemGroup>
+
+  <!--
+    自动收集主项目输出目录下的所有文件（exe / dll / runtimeconfig / 依赖），
+    归入 TestbenchFiles 组件组，安装到 INSTALLFOLDER；pdb 在收集阶段直接排除
+    （用 Exclude 而非 XSLT 后处理，避免子目录组件组引用被删组件导致 WIX0094）
+  -->
+  <ItemGroup>
+    <HarvestDirectory Include="$(_MainOutputDir)">
+      <ComponentGroupName>TestbenchFiles</ComponentGroupName>
+      <DirectoryRefId>INSTALLFOLDER</DirectoryRefId>
+      <SuppressRootDirectory>true</SuppressRootDirectory>
+      <Transforms>$(MSBuildThisFileDirectory)ExcludePdb.xslt</Transforms>
+    </HarvestDirectory>
+  </ItemGroup>
+
+  <!--
+    构建前用独立 dotnet build 进程编译主项目（避开 MSBuild 目标结果缓存），
+    并校验 exe 已生成，避免 Heat 收到空目录后静默生成空包
+  -->
+  <Target Name="EnsureTestbenchBuilt" BeforeTargets="Harvest">
+    <Exec Command="dotnet build ..\Testbench.csproj -c $(Configuration) --nologo -v:minimal"
+          WorkingDirectory="$(MSBuildThisFileDirectory)"
+          YieldDuringToolExecution="true" />
+
+    <Error Condition="!Exists('$(_MainOutputDir)Testbench.exe')"
+           Text="未找到主项目输出 Testbench.exe。&#xA;查找路径：$(_MainOutputDir)Testbench.exe&#xA;请先检查上方 dotnet build 的编译错误。" />
+  </Target>
+
+</Project>

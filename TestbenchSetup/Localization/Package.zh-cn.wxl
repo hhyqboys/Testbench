@@ -1,9 +1,9 @@
-﻿<!--
-This file contains the declaration of all the localizable strings.
+<!--
+  安装包本地化字符串（简体中文）
 -->
 <WixLocalization xmlns="http://wixtoolset.org/schemas/v4/wxl" Culture="zh-CN">
-	
-  <String Id="DowngradeError" Value="已安装[ProductName]的新版本." />
-  <String Id="License" Value=".\License\License.zh-cn.rtf"/>
-	
+
+  <String Id="DowngradeError" Value="已安装 [ProductName] 的更高版本，请先从“应用和功能”卸载后再安装。" />
+  <String Id="License" Value="License\License.zh-cn.rtf" />
+
 </WixLocalization>

@@ -28,9 +28,10 @@ dotnet build Testbench.csproj -c Release
 
 ```powershell
 dotnet build Testbench.sln -c Release
+# 产物：TestbenchSetup\bin\x64\Release\zh-CN\TestbenchSetup.msi
 ```
 
-> 安装包需要 WiX Toolset v4/v5；只做上位机调试时直接编译 `Testbench.csproj` 即可。
+> 安装包使用 WiX Toolset SDK 5.0.2，`dotnet build` 时自动还原 NuGet 包，**不需要**单独安装 WiX Toolset。只做上位机调试时直接编译 `Testbench.csproj` 即可。
 
 ## 3. 界面说明
 
@@ -227,10 +228,36 @@ Testbench/
 ├─ ViewModels/OperationViewModel.cs  # 轮询、控制循环、模式切换、安全保护
 ├─ Views/OperationView.xaml     # 主界面
 ├─ Theme/Dashboard.xaml         # 卡片、按钮、KPI 等样式
+├─ TestbenchSetup/              # WiX 安装工程（TestbenchSetup.wixproj + Product.wxs）
 └─ doc/                         # IS650P / SV630P 伺服手册
 ```
 
-## 10. 已知限制
+## 10. 安装包（MSI）
+
+安装工程按 `hhyqboys/TestingSoftware` 的 ElectricControlSetup 模板重做：`Product.wxs` 单文件描述产品，`HarvestDirectory` 构建时自动收集 `bin\Release\net8.0-windows\` 下全部输出（含依赖 dll、runtimeconfig、deps.json），`ExcludePdb.xslt` 过滤掉 pdb（同时清理指向被删组件的 ComponentRef，避免链接期 WIX0094）。
+
+```powershell
+# 只编安装包（内部会先自动 dotnet build 主项目）
+dotnet build TestbenchSetup\TestbenchSetup.wixproj -c Release
+
+# 换版本号（默认 1.0.13.0）
+dotnet build TestbenchSetup\TestbenchSetup.wixproj -c Release -p:InstallerVersion=1.0.14.0
+```
+
+安装行为：
+
+- 装到 `C:\Program Files\Testbench`，perMachine，安装时需要管理员权限；
+- 开始菜单建 "Testbench 滚筒试验台" 与 "卸载 Testbench" 两项，桌面建同名的程序快捷方式；
+- 界面为 欢迎 → 许可协议 → 选择安装目录 → 进度 → 完成，可自选安装盘符；
+- 首次安装完成后自动启动一次主程序（升级/卸载不启动）；
+- 同 UpgradeCode 的新版本会先自动卸载旧版（`MajorUpgrade`），降级安装会给中文提示；
+- 图标取 `TestbenchSetup\Resources\Testbench.ico`，同时用于快捷方式和"应用和功能"列表。
+
+版本号改 `TestbenchSetup.wixproj` 里的 `InstallerVersion`（或用 `-p:` 覆盖），全项目只有这一处。目标机需要 **.NET 8 Desktop Runtime**（包内不带运行时，只有程序与依赖；需要免装运行时可把主项目改为 self-contained 发布后再收集）。
+
+`heat` 会输出一批 `HEAT5151: Could not harvest data from a file that was expected to be an assembly` 警告，这是 heat 在 .NET 8 程序集上读取元数据受限导致的，不影响文件打包（文件仍被完整收集），可忽略。
+
+## 11. 已知限制
 
 - 串口校验位固定 None，如需偶校验要改 `Adapter/SerialPort.cs` 的 `Parity`。
 - 32 位参数的字序按 `H0C.28 = 1`（低字在前）假设，若现场为高字在前，把 `Drive.LowWordFirst` 改为 `false`。
