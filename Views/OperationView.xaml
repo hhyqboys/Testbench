@@ -1,167 +1,830 @@
-﻿<UserControl
+<UserControl
     x:Class="Testbench.Views.OperationView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:converters="clr-namespace:Testbench.Converters"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:icon="http://metro.mahapps.com/winfx/xaml/iconpacks"
-    xmlns:local="clr-namespace:Testbench.Views"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    d:DesignHeight="450"
-    d:DesignWidth="1000"
+    d:DesignHeight="860"
+    d:DesignWidth="1320"
     mc:Ignorable="d">
-    <UserControl.Resources>
-        <LinearGradientBrush x:Key="xForeground" StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Offset="0.0" Color="#1E54C2" />
-            <GradientStop Offset="1.0" Color="#072A77" />
-        </LinearGradientBrush>
-        <converters:BoolFalseToVisibilityConverter x:Key="BoolFalseToVisibilityConverter" />
-        <Style x:Key="xButton" TargetType="{x:Type Button}">
-            <Setter Property="Margin" Value="2,2,2,2" />
-            <Setter Property="Height" Value="40" />
-            <Setter Property="Padding" Value="20,0" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-            <Setter Property="FontSize" Value="20" />
-        </Style>
 
-        <Style x:Key="xIcon" TargetType="{x:Type icon:PackIconBase}">
-            <Setter Property="Foreground" Value="{StaticResource xForeground}" />
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Width" Value="16" />
-            <Setter Property="Height" Value="16" />
-        </Style>
+    <UserControl.Resources>
+        <converters:BoolToVisibilityConverter x:Key="BoolToVis" />
+        <converters:BoolFalseToVisibilityConverter x:Key="FalseToVis" />
+        <converters:BooleanNegationConverter x:Key="Not" />
     </UserControl.Resources>
 
-    <Grid>
+    <Grid Background="{StaticResource Brush.Page}" PreviewKeyDown="OnPreviewKeyDown">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!--  按钮区  -->
-        <StackPanel
+        <!--  ============ 顶部标题栏 ============  -->
+        <Border
             Grid.Row="0"
-            Margin="10"
-            Orientation="Horizontal">
-            <StackPanel Orientation="Horizontal">
-                <TextBlock
-                    Margin="5"
-                    VerticalAlignment="Center"
-                    Text="Port" />
-                <ComboBox
-                    MinWidth="100"
-                    Margin="5"
-                    VerticalAlignment="Center"
-                    ItemsSource="{Binding DevInfos}"
-                    SelectedItem="{Binding SelectedDevInfo}" />
-                <Button
-                    Margin="5"
-                    Padding="5,3,5,3"
-                    VerticalAlignment="Center"
-                    Background="Transparent"
-                    BorderThickness="0"
-                    Command="{Binding ScanAction}"
-                    ToolTip="Scan">
-                    <icon:PackIconOcticons Kind="Codescan" Style="{StaticResource xIcon}" />
-                </Button>
-                <Button
-                    Margin="5"
-                    Padding="5,3,5,3"
-                    VerticalAlignment="Center"
-                    Command="{Binding ConnectAction}">
+            Padding="20,14"
+            Background="White"
+            BorderBrush="{StaticResource Brush.Line}"
+            BorderThickness="0,0,0,1">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
 
-                    <StackPanel>
-                        <icon:PackIconPhosphorIcons
-                            Kind="PlugsLight"
-                            Style="{StaticResource xIcon}"
-                            Visibility="{Binding IsConnectButtonEnabled, Converter={StaticResource BoolToVisibilityConverter}}" />
-                        <icon:PackIconPhosphorIcons
-                            Kind="PlugsConnectedLight"
-                            Style="{StaticResource xIcon}"
-                            Visibility="{Binding IsConnectButtonEnabled, Converter={StaticResource BoolFalseToVisibilityConverter}}" />
-
-                    </StackPanel>
-                </Button>
-                <DockPanel Margin="5" VerticalAlignment="Center">
-                    <TextBlock
-                        Margin="2,0,0,0"
-                        VerticalAlignment="Center"
-                        DockPanel.Dock="Right"
-                        Text=" RPM" />
-                    <TextBox
-                        MinWidth="120"
-                        VerticalAlignment="Center"
-                        Text="{Binding MotorSpeed, UpdateSourceTrigger=PropertyChanged}" />
-                </DockPanel>
-            </StackPanel>
-            <Button
-                Command="{Binding EnableCommand}"
-                Content="使能"
-                Style="{StaticResource xButton}" />
-            <Button
-                Command="{Binding ForwardCommand}"
-                Content="正传"
-                Style="{StaticResource xButton}" />
-            <Button
-                Command="{Binding ReverseCommand}"
-                Content="反转"
-                Style="{StaticResource xButton}" />
-            <Button
-                Command="{Binding StopCommand}"
-                Content="停止"
-                Style="{StaticResource xButton}" />
-            <Button
-                Command="{Binding ClearMessageCommand}"
-                Content="清空报文"
-                Style="{StaticResource xButton}" />
-            
-            <!--<Button
-                Command="{Binding PlayBack}"
-                Content="回放"
-                Style="{StaticResource xButton}" />
-            <Button
-                Command="{Binding PlayBackPase}"
-                Content="回放暂停"
-                Style="{StaticResource xButton}" />-->
-        </StackPanel>
-
-        <!--  报文列表：发送 / 接收 HEX 清晰显示，新消息置顶  -->
-        <ListView
-            Grid.Row="1"
-            Margin="10"
-            IsHitTestVisible="False"
-            ItemsSource="{Binding MessageList}"
-            ScrollViewer.CanContentScroll="True">
-            <ListView.ItemTemplate>
-                <DataTemplate>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Border
-                        Margin="2"
-                        Padding="8"
-                        Background="#F8F9FA"
-                        BorderBrush="#DEE2E6"
-                        BorderThickness="1"
-                        CornerRadius="4">
-                        <StackPanel>
-                            <DockPanel>
-                                <TextBlock
-                                    Margin="0,0,10,0"
-                                    FontWeight="Bold"
-                                    Text="{Binding Time}" />
-                                <TextBlock
-                                    Margin="0,0,10,0"
-                                    FontWeight="Bold"
-                                    Foreground="{Binding DirColor}"
-                                    Text="{Binding Dir}" />
-                            </DockPanel>
+                        Width="42"
+                        Height="42"
+                        Background="{StaticResource Brush.BrandGradient}"
+                        CornerRadius="12">
+                        <icon:PackIconMaterial
+                            Width="22"
+                            Height="22"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Foreground="White"
+                            Kind="Engine" />
+                    </Border>
+                    <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Style="{StaticResource PageTitle}" Text="Testbench · 滚筒试验台" />
+                        <TextBlock Style="{StaticResource PageSubtitle}" Text="摩托车后轮滚筒台架 · 实时转速 / 转矩 / 功率监控" />
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel
+                    Grid.Column="1"
+                    Orientation="Horizontal"
+                    VerticalAlignment="Center">
+                    <Border Style="{StaticResource XPill}" Background="#F7F9FC">
+                        <StackPanel Orientation="Horizontal">
                             <TextBlock
-                                Margin="0,4,0,0"
-                                FontFamily="Consolas"
-                                FontSize="14"
-                                Text="{Binding Hex}" />
+                                Margin="2,0,6,0"
+                                VerticalAlignment="Center"
+                                Style="{StaticResource XCaption}"
+                                Text="串口" />
+                            <ComboBox
+                                Width="118"
+                                Height="30"
+                                VerticalContentAlignment="Center"
+                                ItemsSource="{Binding DevInfos}"
+                                SelectedItem="{Binding SelectedPort}" />
+                            <Button
+                                Width="34"
+                                Height="30"
+                                Margin="4,0,0,0"
+                                Padding="0"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Command="{Binding ScanCommand}"
+                                ToolTip="重新扫描串口">
+                                <icon:PackIconMaterial
+                                    Width="16"
+                                    Height="16"
+                                    Foreground="{StaticResource Brush.Accent}"
+                                    Kind="Magnify" />
+                            </Button>
                         </StackPanel>
                     </Border>
-                </DataTemplate>
-            </ListView.ItemTemplate>
-        </ListView>
+
+                    <Button
+                        MinWidth="112"
+                        Height="38"
+                        Margin="10,0,0,0"
+                        Command="{Binding ConnectCommand}"
+                        Style="{StaticResource XPrimaryButton}">
+                        <StackPanel Orientation="Horizontal">
+                            <icon:PackIconMaterial
+                                Width="16"
+                                Height="16"
+                                Margin="0,0,6,0"
+                                VerticalAlignment="Center"
+                                Kind="LanConnect" />
+                            <TextBlock VerticalAlignment="Center" Text="连接 / 断开" />
+                        </StackPanel>
+                    </Button>
+
+                    <Border
+                        Margin="10,0,0,0"
+                        Padding="10,6"
+                        VerticalAlignment="Center"
+                        Background="#F7F9FC"
+                        BorderBrush="{StaticResource Brush.Line}"
+                        BorderThickness="1"
+                        CornerRadius="10">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse
+                                Width="8"
+                                Height="8"
+                                Margin="0,0,6,0"
+                                VerticalAlignment="Center"
+                                Fill="{Binding ConnectionBrush}" />
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                FontSize="12"
+                                Foreground="{Binding ConnectionBrush}"
+                                Text="{Binding ConnectionText}" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!--  ============ 主体 ============  -->
+        <Grid Grid.Row="1" Margin="16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="352" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!--  左侧参数区  -->
+            <ScrollViewer
+                Grid.Column="0"
+                Margin="0,0,14,0"
+                HorizontalScrollBarVisibility="Disabled"
+                VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+
+                    <!--  运行模式  -->
+                    <Border Margin="0,0,0,10" Style="{StaticResource XCard}">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,10">
+                                <icon:PackIconMaterial
+                                    Width="16"
+                                    Height="16"
+                                    Margin="0,0,6,0"
+                                    VerticalAlignment="Center"
+                                    Foreground="{StaticResource Brush.Accent}"
+                                    Kind="SwapHorizontal" />
+                                <TextBlock Style="{StaticResource SectionTitle}" Text="运行模式" />
+                            </DockPanel>
+
+                            <RadioButton
+                                GroupName="Mode"
+                                AutomationProperties.AutomationId="ModeTowing" IsChecked="{Binding IsTowing, Mode=TwoWay}"
+                                Style="{StaticResource ModeCard}">
+                                <StackPanel>
+                                    <TextBlock FontSize="14" FontWeight="SemiBold" Text="拖行模式" />
+                                    <TextBlock
+                                        Style="{StaticResource XHint}"
+                                        Text="电机驱动滚筒，按设定车速匀速转动" />
+                                </StackPanel>
+                            </RadioButton>
+
+                            <RadioButton
+                                GroupName="Mode"
+                                AutomationProperties.AutomationId="ModeDragging" IsChecked="{Binding IsDragging, Mode=TwoWay}"
+                                Style="{StaticResource ModeCard}">
+                                <StackPanel>
+                                    <TextBlock FontSize="14" FontWeight="SemiBold" Text="被拖行模式" />
+                                    <TextBlock
+                                        Style="{StaticResource XHint}"
+                                        Text="车轮拖动滚筒，电机施加恒定阻力矩" />
+                                </StackPanel>
+                            </RadioButton>
+
+                            <TextBlock
+                                Margin="0,4,0,0"
+                                Style="{StaticResource XHint}"
+                                Text="{Binding ModeDescription}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!--  工况设定  -->
+                    <Border Margin="0,0,0,10" Style="{StaticResource XCard}">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,10">
+                                <icon:PackIconMaterial
+                                    Width="16"
+                                    Height="16"
+                                    Margin="0,0,6,0"
+                                    VerticalAlignment="Center"
+                                    Foreground="{StaticResource Brush.Accent}"
+                                    Kind="Tune" />
+                                <TextBlock Style="{StaticResource SectionTitle}" Text="工况设定" />
+                                <TextBlock
+                                    Margin="8,2,0,0"
+                                    Style="{StaticResource XCaption}"
+                                    Text="按线速度设定，无需换算转速" />
+                            </DockPanel>
+
+                            <!--  线速度  -->
+                            <StackPanel Visibility="{Binding SpeedPanelVisibility}">
+                                <TextBlock Style="{StaticResource XCaption}" Text="目标线速度" />
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox
+                                        x:Name="SpeedBox"
+                                        Style="{StaticResource XInput}"
+                                        Text="{Binding TargetSpeedKmh, StringFormat={}{0:F1}, UpdateSourceTrigger=LostFocus}" />
+                                    <TextBlock
+                                        Grid.Column="1"
+                                        Margin="8,0,0,0"
+                                        VerticalAlignment="Center"
+                                        FontSize="13"
+                                        Foreground="{StaticResource Brush.SubText}"
+                                        Text="km/h" />
+                                </Grid>
+                                <TextBlock
+                                    Margin="0,6,0,0"
+                                    Style="{StaticResource XHint}"
+                                    Text="{Binding TargetSpeedRpm, StringFormat=折算转速 {0:F0} rpm}" />
+                            </StackPanel>
+
+                            <!--  阻力矩  -->
+                            <StackPanel Visibility="{Binding DragPanelVisibility}">
+                                <TextBlock Style="{StaticResource XCaption}" Text="阻力矩（对车轮的制动力矩）" />
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox
+                                        Style="{StaticResource XInput}"
+                                        Text="{Binding DragTorqueNm, StringFormat={}{0:F1}, UpdateSourceTrigger=LostFocus}" />
+                                    <TextBlock
+                                        Grid.Column="1"
+                                        Margin="8,0,0,0"
+                                        VerticalAlignment="Center"
+                                        FontSize="13"
+                                        Foreground="{StaticResource Brush.SubText}"
+                                        Text="N·m" />
+                                </Grid>
+                                <TextBlock
+                                    Margin="0,6,0,0"
+                                    Style="{StaticResource XHint}"
+                                    Text="{Binding DragTorquePercent, StringFormat=对应额定转矩 {0:F1}%，方向随滚筒转向自动反向}" />
+                            </StackPanel>
+
+                            <Border
+                                Height="1"
+                                Margin="0,12,0,12"
+                                Background="{StaticResource Brush.Line}" />
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="16" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource XCaption}" Text="滚筒直径" />
+                                    <Grid Margin="0,6,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox Style="{StaticResource XInput}" Text="{Binding RollerDiameterMm, StringFormat={}{0:F0}, UpdateSourceTrigger=LostFocus}" />
+                                        <TextBlock
+                                            Grid.Column="1"
+                                            Margin="6,0,0,0"
+                                            VerticalAlignment="Center"
+                                            FontSize="12"
+                                            Foreground="{StaticResource Brush.SubText}"
+                                            Text="mm" />
+                                    </Grid>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Style="{StaticResource XCaption}" Text="滚筒周长" />
+                                    <Border
+                                        Height="36"
+                                        Margin="0,6,0,0"
+                                        Background="#F7F9FC"
+                                        BorderBrush="#E8EDF5"
+                                        BorderThickness="1"
+                                        CornerRadius="8">
+                                        <TextBlock
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Center"
+                                            FontSize="13"
+                                            Foreground="{StaticResource Brush.Text}"
+                                            Text="{Binding RollerCircumferenceMm, StringFormat={}{0:F0} mm}" />
+                                    </Border>
+                                </StackPanel>
+                            </Grid>
+
+                            <Button
+                                Height="38"
+                                Margin="0,14,0,0"
+                                AutomationProperties.AutomationId="BtnApply" AutomationProperties.Name="应用设定" Command="{Binding ApplyCommand}"
+                                Content="应用设定"
+                                Style="{StaticResource XPrimaryButton}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!--  电机参数  -->
+                    <Border Margin="0,0,0,10" Style="{StaticResource XCard}">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,10">
+                                <icon:PackIconMaterial
+                                    Width="16"
+                                    Height="16"
+                                    Margin="0,0,6,0"
+                                    VerticalAlignment="Center"
+                                    Foreground="{StaticResource Brush.Accent}"
+                                    Kind="Cog" />
+                                <TextBlock Style="{StaticResource SectionTitle}" Text="电机参数" />
+                            </DockPanel>
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="10" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource XCaption}" Text="额定功率 kW" />
+                                    <TextBox Margin="0,6,0,0" Style="{StaticResource XInput}" Text="{Binding RatedPowerKw, StringFormat={}{0:F2}, UpdateSourceTrigger=LostFocus}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Style="{StaticResource XCaption}" Text="额定转速 rpm" />
+                                    <TextBox Margin="0,6,0,0" Style="{StaticResource XInput}" Text="{Binding RatedSpeedRpm, StringFormat={}{0:F0}, UpdateSourceTrigger=LostFocus}" />
+                                </StackPanel>
+                            </Grid>
+
+                            <TextBlock Margin="0,10,0,0" Style="{StaticResource XCaption}" Text="额定转矩 N·m（0 = 自动计算）" />
+                            <TextBox
+                                Margin="0,6,0,0"
+                                Style="{StaticResource XInput}"
+                                Text="{Binding RatedTorqueNm, StringFormat={}{0:F2}, UpdateSourceTrigger=LostFocus}" />
+                            <TextBlock
+                                Margin="0,6,0,0"
+                                Style="{StaticResource XHint}"
+                                Text="功率 = 转矩 × 转速，转矩百分比以额定转矩为 100%" />
+                        </StackPanel>
+                    </Border>
+
+                    <!--  高级与诊断  -->
+                    <Expander Margin="0,0,0,10" IsExpanded="False">
+                        <Expander.Header>
+                            <TextBlock Style="{StaticResource SectionTitle}" Text="高级 · 寄存器映射与诊断" />
+                        </Expander.Header>
+                        <Border Margin="0,8,0,0" Style="{StaticResource XCard}">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="10" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource XCaption}" Text="从站号" />
+                                        <TextBox Margin="0,6,0,0" Style="{StaticResource XInput}" Text="{Binding SlaveId, UpdateSourceTrigger=LostFocus}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Style="{StaticResource XCaption}" Text="控制字地址" />
+                                        <TextBox Margin="0,6,0,0" Style="{StaticResource XInput}" Text="{Binding ControlWordRegister, StringFormat={}{0}, UpdateSourceTrigger=LostFocus}" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="10" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource XCaption}" Text="速度给定地址" />
+                                        <TextBox Margin="0,6,0,0" Style="{StaticResource XInput}" Text="{Binding SpeedSetRegister, UpdateSourceTrigger=LostFocus}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Style="{StaticResource XCaption}" Text="转矩给定地址" />
+                                        <TextBox Margin="0,6,0,0" Style="{StaticResource XInput}" Text="{Binding TorqueSetRegister, UpdateSourceTrigger=LostFocus}" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="10" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource XCaption}" Text="反馈起始地址" />
+                                        <TextBox Margin="0,6,0,0" Style="{StaticResource XInput}" Text="{Binding FeedbackStartRegister, UpdateSourceTrigger=LostFocus}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Style="{StaticResource XCaption}" Text="转速 / 转矩系数" />
+                                        <Grid Margin="0,6,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="6" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox Style="{StaticResource XInput}" Text="{Binding SpeedFeedbackScale, StringFormat={}{0:F3}, UpdateSourceTrigger=LostFocus}" />
+                                            <TextBox Grid.Column="2" Style="{StaticResource XInput}" Text="{Binding TorqueFeedbackScale, StringFormat={}{0:F3}, UpdateSourceTrigger=LostFocus}" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Grid>
+
+                                <CheckBox
+                                    Margin="0,12,0,0"
+                                    Content="自动切换控制模式（转矩模式需写 H02.00 / H07.02）"
+                                    IsChecked="{Binding AutoSwitchMode}" />
+                                <CheckBox
+                                    Margin="0,8,0,0"
+                                    Content="模拟数据（无硬件演示界面）"
+                                    IsChecked="{Binding Simulation}" />
+
+                                <StackPanel Margin="0,12,0,0" Orientation="Horizontal">
+                                    <Button
+                                        MinWidth="96"
+                                        Command="{Binding SaveConfigCommand}"
+                                        Content="保存配置"
+                                        Style="{StaticResource XGhostButton}" />
+                                    <Button
+                                        MinWidth="96"
+                                        Margin="8,0,0,0"
+                                        Command="{Binding ReadTestCommand}"
+                                        Content="读取测试"
+                                        Style="{StaticResource XGhostButton}" />
+                                    <Button
+                                        MinWidth="96"
+                                        Margin="8,0,0,0"
+                                        Command="{Binding FaultResetCommand}"
+                                        Content="故障复位"
+                                        Style="{StaticResource XGhostButton}" />
+                                </StackPanel>
+
+                                <TextBlock
+                                    Margin="0,10,0,0"
+                                    Style="{StaticResource XHint}"
+                                    Text="{Binding DiagnosticText}" />
+                                <TextBlock
+                                    Margin="0,6,0,0"
+                                    Style="{StaticResource XHint}"
+                                    Text="地址写法同 Hxx.yy：H0B.00 即 0x0B00。配置存于 %LOCALAPPDATA%\Testbench\config.json" />
+                            </StackPanel>
+                        </Border>
+                    </Expander>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!--  右侧监控区  -->
+            <Grid Grid.Column="1">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!--  KPI  -->
+                <UniformGrid Grid.Row="0" Columns="4">
+                    <Border Margin="0,0,10,0" Style="{StaticResource XKpiCard}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource KpiCaption}" Text="线速度" />
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource KpiValue}" Text="{Binding ActualSpeedKmh, StringFormat={}{0:F1}}" />
+                                <TextBlock Style="{StaticResource KpiUnit}" Text="km/h" />
+                            </StackPanel>
+                            <TextBlock
+                                Margin="0,4,0,0"
+                                Style="{StaticResource XHint}"
+                                Text="{Binding TargetSpeedKmh, StringFormat=目标 {0:F1} km/h}"
+                                Visibility="{Binding SpeedPanelVisibility}" />
+                            <TextBlock
+                                Margin="0,4,0,0"
+                                Style="{StaticResource XHint}"
+                                Text="由车轮拖动决定"
+                                Visibility="{Binding DragPanelVisibility}" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Margin="0,0,10,0" Style="{StaticResource XKpiCard}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource KpiCaption}" Text="电机转速" />
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource KpiValue}" Text="{Binding ActualSpeedRpm, StringFormat={}{0:F0}}" />
+                                <TextBlock Style="{StaticResource KpiUnit}" Text="rpm" />
+                            </StackPanel>
+                            <TextBlock
+                                Margin="0,4,0,0"
+                                Style="{StaticResource XHint}"
+                                Text="{Binding TargetSpeedRpm, StringFormat=设定 {0:F0} rpm}"
+                                Visibility="{Binding SpeedPanelVisibility}" />
+                            <TextBlock
+                                Margin="0,4,0,0"
+                                Style="{StaticResource XHint}"
+                                Text="实测转速"
+                                Visibility="{Binding DragPanelVisibility}" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Margin="0,0,10,0" Style="{StaticResource XKpiCard}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource KpiCaption}" Text="输出转矩" />
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource KpiValue}" Text="{Binding ActualTorqueNm, StringFormat={}{0:F1}}" />
+                                <TextBlock Style="{StaticResource KpiUnit}" Text="N·m" />
+                            </StackPanel>
+                            <TextBlock
+                                Margin="0,4,0,0"
+                                Style="{StaticResource XHint}"
+                                Text="{Binding ActualTorquePercent, StringFormat=额定 {0:F1} %}" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource XKpiCard}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource KpiCaption}" Text="机械功率" />
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock
+                                    Foreground="#1E54C2"
+                                    Style="{StaticResource KpiValue}"
+                                    Text="{Binding ActualPowerKw, StringFormat={}{0:F2}}" />
+                                <TextBlock Style="{StaticResource KpiUnit}" Text="kW" />
+                            </StackPanel>
+                            <TextBlock
+                                Margin="0,4,0,0"
+                                Style="{StaticResource XHint}"
+                                Text="{Binding CommQuality, StringFormat=通讯成功率 {0}}" />
+                        </StackPanel>
+                    </Border>
+                </UniformGrid>
+
+                <!--  趋势  -->
+                <Border
+                    Grid.Row="1"
+                    Margin="0,12,0,0"
+                    Style="{StaticResource XCard}">
+                    <Grid Height="176">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource SectionTitle}" Text="实时趋势" />
+                            <StackPanel
+                                Margin="14,0,0,0"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center">
+                                <Rectangle
+                                    Width="14"
+                                    Height="3"
+                                    Margin="0,0,5,0"
+                                    VerticalAlignment="Center"
+                                    Fill="{StaticResource Brush.Accent}"
+                                    RadiusX="1.5"
+                                    RadiusY="1.5" />
+                                <TextBlock Style="{StaticResource XCaption}" Text="线速度" />
+                                <Rectangle
+                                    Width="14"
+                                    Height="3"
+                                    Margin="12,0,5,0"
+                                    VerticalAlignment="Center"
+                                    Fill="{StaticResource Brush.Torque}"
+                                    RadiusX="1.5"
+                                    RadiusY="1.5" />
+                                <TextBlock Style="{StaticResource XCaption}" Text="转矩 %" />
+                            </StackPanel>
+                        </DockPanel>
+
+                        <Border
+                            Grid.Row="1"
+                            Margin="0,10,0,0"
+                            Background="#FBFCFE"
+                            BorderBrush="#EDF1F7"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            ClipToBounds="True">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <Border Grid.Row="0" BorderBrush="#EDF1F7" BorderThickness="0,0,0,1" />
+                                <Border Grid.Row="1" BorderBrush="#EDF1F7" BorderThickness="0,0,0,1" />
+                                <Border Grid.Row="2" BorderBrush="#EDF1F7" BorderThickness="0,0,0,1" />
+                                <Border Grid.Row="3" BorderBrush="#EDF1F7" BorderThickness="0,0,0,1" />
+
+                                <Polyline
+                                    Margin="6"
+                                    IsHitTestVisible="False"
+                                    Points="{Binding TorqueTrendPoints}"
+                                    Stroke="{StaticResource Brush.Torque}"
+                                    StrokeDashArray="3 3"
+                                    StrokeThickness="1.6"
+                                    Stretch="Fill" />
+                                <Polyline
+                                    Margin="6"
+                                    IsHitTestVisible="False"
+                                    Points="{Binding SpeedTrendPoints}"
+                                    Stroke="{StaticResource Brush.Accent}"
+                                    StrokeLineJoin="Round"
+                                    StrokeThickness="2.2"
+                                    Stretch="Fill" />
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Border>
+
+                <!--  操作按钮  -->
+                <Border
+                    Grid.Row="2"
+                    Margin="0,12,0,0"
+                    Style="{StaticResource XCard}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal">
+                            <Button
+                                Width="140"
+                                Background="{Binding EnableButtonBrush}"
+                                AutomationProperties.AutomationId="BtnEnable" AutomationProperties.Name="使能" Command="{Binding EnableCommand}"
+                                Style="{StaticResource XActionBase}">
+                                <StackPanel Orientation="Horizontal">
+                                    <icon:PackIconMaterial
+                                        Width="18"
+                                        Height="18"
+                                        Margin="0,0,8,0"
+                                        VerticalAlignment="Center"
+                                        Kind="Power" />
+                                    <TextBlock VerticalAlignment="Center" Text="{Binding EnableButtonText}" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button
+                                Width="118"
+                                Margin="10,0,0,0"
+                                Background="#1E54C2"
+                                AutomationProperties.AutomationId="BtnForward" AutomationProperties.Name="正转" Command="{Binding ForwardCommand}" IsEnabled="{Binding IsTowingMode}"
+                                Style="{StaticResource XActionBase}">
+                                <StackPanel Orientation="Horizontal">
+                                    <icon:PackIconMaterial
+                                        Width="18"
+                                        Height="18"
+                                        Margin="0,0,8,0"
+                                        VerticalAlignment="Center"
+                                        Kind="ArrowRightThick" />
+                                    <TextBlock VerticalAlignment="Center" Text="正转" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button
+                                Width="118"
+                                Margin="10,0,0,0"
+                                Background="#5A6A85"
+                                AutomationProperties.AutomationId="BtnReverse" AutomationProperties.Name="反转" Command="{Binding ReverseCommand}" IsEnabled="{Binding IsTowingMode}"
+                                Style="{StaticResource XActionBase}">
+                                <StackPanel Orientation="Horizontal">
+                                    <icon:PackIconMaterial
+                                        Width="18"
+                                        Height="18"
+                                        Margin="0,0,8,0"
+                                        VerticalAlignment="Center"
+                                        Kind="ArrowLeftThick" />
+                                    <TextBlock VerticalAlignment="Center" Text="反转" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button
+                                Width="118"
+                                Margin="10,0,0,0"
+                                Background="#E5484D"
+                                AutomationProperties.AutomationId="BtnStop" AutomationProperties.Name="停止" Command="{Binding StopCommand}"
+                                Style="{StaticResource XActionBase}">
+                                <StackPanel Orientation="Horizontal">
+                                    <icon:PackIconMaterial
+                                        Width="18"
+                                        Height="18"
+                                        Margin="0,0,8,0"
+                                        VerticalAlignment="Center"
+                                        Kind="Stop" />
+                                    <TextBlock VerticalAlignment="Center" Text="停止" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+
+                        <StackPanel
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            Orientation="Horizontal">
+                            <Border
+                                Padding="10,6"
+                                Background="#FFF4E5"
+                                CornerRadius="8"
+                                Visibility="{Binding IsOverSpeed, Converter={StaticResource BoolToVis}}">
+                                <TextBlock
+                                    FontSize="12"
+                                    Foreground="#B54708"
+                                    Text="超速保护已动作" />
+                            </Border>
+                            <TextBlock
+                                Margin="10,0,0,0"
+                                VerticalAlignment="Center"
+                                Style="{StaticResource XCaption}"
+                                Text="{Binding Config.Safety.MaxSpeedKmh, StringFormat=超速阈值 {0:F0} km/h}" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!--  报文  -->
+                <Border
+                    Grid.Row="3"
+                    Margin="0,12,0,0"
+                    Style="{StaticResource XCard}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource SectionTitle}" Text="通讯报文" />
+                            <StackPanel
+                                Grid.Column="1"
+                                HorizontalAlignment="Right"
+                                Orientation="Horizontal">
+                                <CheckBox
+                                    Margin="0,0,12,0"
+                                    VerticalAlignment="Center"
+                                    Content="仅控制报文"
+                                    IsChecked="{Binding ControlFramesOnly}" />
+                                <Button
+                                    Height="30"
+                                    Command="{Binding ClearLogCommand}"
+                                    Content="清空"
+                                    Style="{StaticResource XGhostButton}" />
+                            </StackPanel>
+                        </DockPanel>
+
+                        <ListView
+                            Grid.Row="1"
+                            Margin="0,8,0,0"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            ItemTemplate="{StaticResource FrameTemplate}"
+                            ItemsSource="{Binding MessageList}"
+                            ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                            ScrollViewer.VerticalScrollBarVisibility="Auto"
+                            VirtualizingPanel.IsVirtualizing="True"
+                            VirtualizingPanel.VirtualizationMode="Recycling" />
+
+                        <TextBlock
+                            Grid.Row="1"
+                            Margin="0,24,0,0"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Top"
+                            IsHitTestVisible="False"
+                            Text="暂无报文，连接设备后此处显示收发帧">
+                            <TextBlock.Style>
+                                <Style BasedOn="{StaticResource XCaption}" TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding MessageList.Count}" Value="0">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <!--  ============ 状态栏 ============  -->
+        <Border
+            Grid.Row="2"
+            Padding="20,8"
+            Background="White"
+            BorderBrush="{StaticResource Brush.Line}"
+            BorderThickness="0,1,0,0">
+            <DockPanel>
+                <StackPanel Orientation="Horizontal">
+                    <Ellipse
+                        Width="8"
+                        Height="8"
+                        Margin="0,0,8,0"
+                        VerticalAlignment="Center"
+                        Fill="{Binding StatusBrush}" />
+                    <TextBlock
+                        FontSize="12.5"
+                        Foreground="{Binding StatusBrush}"
+                        Text="{Binding StatusMessage}" />
+                </StackPanel>
+                <TextBlock
+                    HorizontalAlignment="Right"
+                    Style="{StaticResource XCaption}"
+                    Text="v0.2 · Testbench" />
+            </DockPanel>
+        </Border>
     </Grid>
 </UserControl>
+
+
+
+
+

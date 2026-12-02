@@ -1,17 +1,7 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Data;
-using System.Windows.Documents;
 using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using System.Windows.Navigation;
-using System.Windows.Shapes;
+using Testbench.ViewModels;
 
 namespace Testbench.Views
 {
@@ -23,6 +13,21 @@ namespace Testbench.Views
         public OperationView()
         {
             InitializeComponent();
+        }
+
+        /// <summary>输入框内回车即应用设定，避免只改文本没下发。</summary>
+        private void OnPreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Enter || e.OriginalSource is not TextBox box) return;
+
+            box.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
+
+            if (DataContext is OperationViewModel vm && vm.ApplyCommand.CanExecute(null))
+            {
+                vm.ApplyCommand.Execute(null);
+            }
+
+            e.Handled = true;
         }
     }
 }

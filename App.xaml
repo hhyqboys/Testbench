@@ -18,6 +18,7 @@
                 <ResourceDictionary Source="/Theme/TabControl.xaml" />
                 <ResourceDictionary Source="/Theme/MenuItem.xaml" />
                 <ResourceDictionary Source="/Theme/XRadioButton.xaml" />
+                <ResourceDictionary Source="/Theme/Dashboard.xaml" />
 
 
             </ResourceDictionary.MergedDictionaries>

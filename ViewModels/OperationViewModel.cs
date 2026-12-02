@@ -1,9 +1,10 @@
-﻿using System;
+using Serilog;
+using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.ComponentModel;
 using System.Linq;
 using System.Threading;
-using System.Threading.Channels;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -12,361 +13,1158 @@ using Testbench.Model;
 
 namespace Testbench.ViewModels
 {
-    public class OperationViewModel : ViewModel
+    /// <summary>
+    /// 试验台主视图模型：通讯、模式控制、实时量测与配置。
+    /// </summary>
+    public class OperationViewModel : ViewModel, IDisposable
     {
-        // 原始消息列表（内部存储）
-        public ObservableCollection<MessageItem> MessageList { get; set; } = new ObservableCollection<MessageItem>();
+        private const int TREND_CAPACITY = 120;
 
-        // 过滤后显示的列表（界面绑定这个）
-        private ObservableCollection<MessageItem> _filteredMessageList;
-        public ObservableCollection<MessageItem> FilteredMessageList
+        private static readonly Brush InfoBrush = new SolidColorBrush(Color.FromRgb(0x6B, 0x76, 0x88));
+        private static readonly Brush OkBrush = new SolidColorBrush(Color.FromRgb(0x12, 0xB7, 0x6A));
+        private static readonly Brush WarnBrush = new SolidColorBrush(Color.FromRgb(0xF7, 0x90, 0x09));
+        private static readonly Brush ErrorBrush = new SolidColorBrush(Color.FromRgb(0xE5, 0x48, 0x4D));
+
+        private readonly SerialPortAdapter _serial = new SerialPortAdapter();
+        private readonly Random _random = new Random();
+
+        private CancellationTokenSource? _loopCts;
+        private Task? _pollTask;
+        private Task? _controlTask;
+
+        private bool _pollingTransaction;
+        private bool _tripped;
+        private int _tick;
+        private double _simRpm;
+        private double _simPhase;
+
+        private long _commOk;
+        private long _commFail;
+
+        private double _speedScale = 60;
+        private int _direction;
+
+        public AppConfig Config { get; }
+
+        // ==================== 连接 ====================
+        public ObservableCollection<string> DevInfos { get; } = new ObservableCollection<string>();
+
+        private string? _selectedPort;
+        public string? SelectedPort
         {
-            get => _filteredMessageList;
-            set { _filteredMessageList = value; OnPropertyChanged(); }
-        }
-        public SerialPortAdapter SerialPortAdapter { get; set; } = new SerialPortAdapter();
-
-        public ObservableCollection<string> DevInfos { get; set; } = new ObservableCollection<string>();
-
-        private string? _selectedDevInfo;
-        public string? SelectedDevInfo
-        {
-            get => _selectedDevInfo;
+            get => _selectedPort;
             set
             {
-                _selectedDevInfo = value;
-                SerialPortAdapter.PortName = _selectedDevInfo;
-                OnPropertyChanged(nameof(SelectedDevInfo));
+                if (SetField(ref _selectedPort, value) && !string.IsNullOrWhiteSpace(value))
+                {
+                    Config.Serial.PortName = value!;
+                    SaveConfig();
+                }
             }
         }
 
-        private bool WhetherReplay { get; set; } = false;
-        private bool WhetherReplayPase { get; set; } = false;
-
-        private bool _isConnectButtonEnabled = false;
-        private Task? _enableTask;
-
-
-        // 发送通道控制
-        private Task? _sendChannelTask;
-        private CancellationTokenSource? _sendChannelCts;
-
-        // 数据通道
-        private Channel<byte[]> _sendDataChannel = Channel.CreateBounded<byte[]>(200);
-
-        public bool IsConnectButtonEnabled
+        private bool _isConnected;
+        public bool IsConnected
         {
-            get => _isConnectButtonEnabled;
-            set
+            get => _isConnected;
+            private set
             {
-                _isConnectButtonEnabled = value;
-                OnPropertyChanged(nameof(IsConnectButtonEnabled));
+                if (SetField(ref _isConnected, value))
+                {
+                    OnPropertyChanged(nameof(ConnectionText));
+                    OnPropertyChanged(nameof(ConnectionBrush));
+                    OnPropertyChanged(nameof(CanOperate));
+                }
             }
         }
 
+        public string ConnectionText => IsConnected ? $"已连接 {SelectedPort}" : "未连接";
+        public Brush ConnectionBrush => IsConnected ? OkBrush : InfoBrush;
+        public bool CanOperate => IsConnected || Config.Ui.Simulation;
 
-        public int MotorSpeed
+        // ==================== 状态 ====================
+        private string _statusMessage = "就绪";
+        public string StatusMessage
         {
-            get => _motorSpeed;
-            set
+            get => _statusMessage;
+            private set => SetField(ref _statusMessage, value);
+        }
+
+        private Brush _statusBrush = InfoBrush;
+        public Brush StatusBrush
+        {
+            get => _statusBrush;
+            private set => SetField(ref _statusBrush, value);
+        }
+
+        private bool _isEnabled;
+        public bool IsEnabled
+        {
+            get => _isEnabled;
+            private set
             {
-                _motorSpeed = value;
-                OnPropertyChanged(nameof(MotorSpeed));
+                if (SetField(ref _isEnabled, value))
+                {
+                    OnPropertyChanged(nameof(EnableButtonText));
+                    OnPropertyChanged(nameof(EnableButtonBrush));
+                }
             }
         }
 
-        /// <summary>
-        /// 方向
-        /// 0 停止
-        /// 1 正向
-        /// 2 反向
-        /// </summary>
-        private int _direction = 0;
-        private int _motorSpeed;
+        public string EnableButtonText => IsEnabled ? "去使能" : "使能";
+        public Brush EnableButtonBrush => IsEnabled
+            ? new SolidColorBrush(Color.FromRgb(0xF7, 0x90, 0x09))
+            : new SolidColorBrush(Color.FromRgb(0x12, 0xB7, 0x6A));
+
+        // ==================== 模式 ====================
+        private RunMode _mode = RunMode.Towing;
+        public RunMode Mode
+        {
+            get => _mode;
+            set
+            {
+                if (SetField(ref _mode, value))
+                {
+                    OnPropertyChanged(nameof(IsTowing));
+                    OnPropertyChanged(nameof(IsDragging));
+                    OnPropertyChanged(nameof(ModeDescription));
+                    OnPropertyChanged(nameof(DragPanelVisibility));
+                    OnPropertyChanged(nameof(SpeedPanelVisibility));
+                    OnPropertyChanged(nameof(IsTowingMode));
+
+                    if (IsEnabled && IsConnected && !Simulation)
+                    {
+                        _ = ReapplyModeAsync();
+                    }
+                }
+            }
+        }
+
+        public bool IsTowing
+        {
+            get => Mode == RunMode.Towing;
+            set { if (value) Mode = RunMode.Towing; }
+        }
+
+        public bool IsDragging
+        {
+            get => Mode == RunMode.Dragging;
+            set { if (value) Mode = RunMode.Dragging; }
+        }
+
+        public string ModeDescription => Mode == RunMode.Towing
+            ? "拖行：电机驱动滚筒，按设定线速度匀速转动，模拟车轮被滚筒带动。"
+            : "被拖行：摩托车后轮摩擦驱动滚筒，电机施加恒定阻力矩，反向拖拽车轮。";
+
+        public Visibility DragPanelVisibility => Mode == RunMode.Dragging ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility SpeedPanelVisibility => Mode == RunMode.Towing ? Visibility.Visible : Visibility.Collapsed;
+
+        public bool IsTowingMode => Mode == RunMode.Towing;
+
+        // ==================== 设定值 ====================
+        private double _targetSpeedKmh = 30;
+        public double TargetSpeedKmh
+        {
+            get => _targetSpeedKmh;
+            set
+            {
+                if (SetField(ref _targetSpeedKmh, Math.Round(Math.Max(0, value), 1)))
+                {
+                    OnPropertyChanged(nameof(TargetSpeedRpm));
+                }
+            }
+        }
+
+        public double TargetSpeedRpm => RollerMath.KmhToRpm(TargetSpeedKmh, RollerDiameterMm);
+
+        private double _rollerDiameterMm;
+        public double RollerDiameterMm
+        {
+            get => _rollerDiameterMm;
+            set
+            {
+                if (SetField(ref _rollerDiameterMm, value))
+                {
+                    Config.Roller.DiameterMm = value;
+                    OnPropertyChanged(nameof(RollerCircumferenceMm));
+                    OnPropertyChanged(nameof(TargetSpeedRpm));
+                }
+            }
+        }
+
+        public double RollerCircumferenceMm => RollerMath.CircumferenceMeters(RollerDiameterMm) * 1000.0;
+
+        private double _dragTorqueNm = 2;
+        public double DragTorqueNm
+        {
+            get => _dragTorqueNm;
+            set
+            {
+                if (SetField(ref _dragTorqueNm, Math.Round(value, 2)))
+                {
+                    OnPropertyChanged(nameof(DragTorquePercent));
+            OnPropertyChanged(nameof(EffectiveRatedTorqueNm));
+                }
+            }
+        }
+
+        public double DragTorquePercent => RollerMath.NmToPercent(DragTorqueNm, EffectiveRatedTorqueNm);
+
+        /// <summary>实际参与换算的额定转矩（额定转矩填 0 时由功率 / 转速自动求取）。</summary>
+        public double EffectiveRatedTorqueNm => Config.Motor.EffectiveRatedTorqueNm;
+
+        private double _ratedPowerKw;
+        public double RatedPowerKw
+        {
+            get => _ratedPowerKw;
+            set
+            {
+                if (SetField(ref _ratedPowerKw, value))
+                {
+                    Config.Motor.RatedPowerKw = value;
+                    RaiseMotorScaleChanged();
+                }
+            }
+        }
+
+        private double _ratedSpeedRpm;
+        public double RatedSpeedRpm
+        {
+            get => _ratedSpeedRpm;
+            set
+            {
+                if (SetField(ref _ratedSpeedRpm, value))
+                {
+                    Config.Motor.RatedSpeedRpm = value;
+                    RaiseMotorScaleChanged();
+                }
+            }
+        }
+
+        private double _ratedTorqueNm;
+        public double RatedTorqueNm
+        {
+            get => _ratedTorqueNm;
+            set
+            {
+                if (SetField(ref _ratedTorqueNm, value))
+                {
+                    Config.Motor.RatedTorqueNm = value;
+                    RaiseMotorScaleChanged();
+                }
+            }
+        }
+
+        public bool IsRatedTorqueAuto => Config.Motor.RatedTorqueNm <= 0.01;
+
+        private void RaiseMotorScaleChanged()
+        {
+            OnPropertyChanged(nameof(IsRatedTorqueAuto));
+            OnPropertyChanged(nameof(DragTorquePercent));
+            OnPropertyChanged(nameof(EffectiveRatedTorqueNm));
+        }
+
+        // ==================== 实时量测 ====================
+        private double _actualSpeedRpm;
+        public double ActualSpeedRpm
+        {
+            get => _actualSpeedRpm;
+            private set => SetField(ref _actualSpeedRpm, value);
+        }
+
+        private double _actualSpeedKmh;
+        public double ActualSpeedKmh
+        {
+            get => _actualSpeedKmh;
+            private set => SetField(ref _actualSpeedKmh, value);
+        }
+
+        private double _actualTorquePercent;
+        public double ActualTorquePercent
+        {
+            get => _actualTorquePercent;
+            private set => SetField(ref _actualTorquePercent, value);
+        }
+
+        private double _actualTorqueNm;
+        public double ActualTorqueNm
+        {
+            get => _actualTorqueNm;
+            private set => SetField(ref _actualTorqueNm, value);
+        }
+
+        private double _actualPowerKw;
+        public double ActualPowerKw
+        {
+            get => _actualPowerKw;
+            private set => SetField(ref _actualPowerKw, value);
+        }
+
+        private bool _isOverSpeed;
+        public bool IsOverSpeed
+        {
+            get => _isOverSpeed;
+            private set => SetField(ref _isOverSpeed, value);
+        }
+
+        private string _commQuality = "—";
+        public string CommQuality
+        {
+            get => _commQuality;
+            private set => SetField(ref _commQuality, value);
+        }
+
+        private readonly List<double> _speedHistory = new List<double>(TREND_CAPACITY);
+        private readonly List<double> _torqueHistory = new List<double>(TREND_CAPACITY);
+
+        private PointCollection _speedTrendPoints = new PointCollection();
+        public PointCollection SpeedTrendPoints
+        {
+            get => _speedTrendPoints;
+            private set => SetField(ref _speedTrendPoints, value);
+        }
+
+        private PointCollection _torqueTrendPoints = new PointCollection();
+        public PointCollection TorqueTrendPoints
+        {
+            get => _torqueTrendPoints;
+            private set => SetField(ref _torqueTrendPoints, value);
+        }
+
+        // ==================== 报文日志 ====================
+        public ObservableCollection<MessageItem> MessageList { get; } = new ObservableCollection<MessageItem>();
+
+        private bool _controlFramesOnly;
+        public bool ControlFramesOnly
+        {
+            get => _controlFramesOnly;
+            set
+            {
+                if (SetField(ref _controlFramesOnly, value))
+                {
+                    Config.Ui.ControlFramesOnly = value;
+                    SaveConfig();
+                }
+            }
+        }
+
+        private bool _simulation;
+        public bool Simulation
+        {
+            get => _simulation;
+            set
+            {
+                if (SetField(ref _simulation, value))
+                {
+                    Config.Ui.Simulation = value;
+                    OnPropertyChanged(nameof(CanOperate));
+                    if (value)
+                    {
+                        Status("模拟数据已开启：界面数据为算法生成，未连接硬件。", WarnBrush);
+                        StartLoops();
+                    }
+                    else
+                    {
+                        Status("模拟数据已关闭。", InfoBrush);
+                        if (!IsConnected) StopLoops();
+                    }
+                }
+            }
+        }
+
+        // ==================== 高级设置（直接映射配置） ====================
+        public int SlaveId
+        {
+            get => Config.Drive.SlaveId;
+            set { Config.Drive.SlaveId = value; _serial.SlaveId = (byte)Math.Clamp(value, 1, 247); OnPropertyChanged(); }
+        }
+
+        public int ControlWordRegister
+        {
+            get => Config.Drive.ControlWordRegister;
+            set { Config.Drive.ControlWordRegister = value; OnPropertyChanged(); }
+        }
+
+        public int SpeedSetRegister
+        {
+            get => Config.Drive.SpeedSetRegister;
+            set { Config.Drive.SpeedSetRegister = value; OnPropertyChanged(); }
+        }
+
+        public int TorqueSetRegister
+        {
+            get => Config.Drive.TorqueSetRegister;
+            set { Config.Drive.TorqueSetRegister = value; OnPropertyChanged(); }
+        }
+
+        public int FeedbackStartRegister
+        {
+            get => Config.Drive.FeedbackStartRegister;
+            set { Config.Drive.FeedbackStartRegister = value; OnPropertyChanged(); }
+        }
+
+        public double SpeedFeedbackScale
+        {
+            get => Config.Drive.SpeedFeedbackScale;
+            set { Config.Drive.SpeedFeedbackScale = value; OnPropertyChanged(); }
+        }
+
+        public double TorqueFeedbackScale
+        {
+            get => Config.Drive.TorqueFeedbackScale;
+            set { Config.Drive.TorqueFeedbackScale = value; OnPropertyChanged(); }
+        }
+
+        public bool AutoSwitchMode
+        {
+            get => Config.Drive.AutoSwitchMode;
+            set { Config.Drive.AutoSwitchMode = value; OnPropertyChanged(); }
+        }
+
+        private string _diagnosticText = "";
+        public string DiagnosticText
+        {
+            get => _diagnosticText;
+            private set => SetField(ref _diagnosticText, value);
+        }
+
+        // ==================== 命令 ====================
+        public ICommand ConnectCommand { get; }
+        public ICommand ScanCommand { get; }
+        public ICommand EnableCommand { get; }
+        public ICommand ForwardCommand { get; }
+        public ICommand ReverseCommand { get; }
+        public ICommand StopCommand { get; }
+        public ICommand ApplyCommand { get; }
+        public ICommand SaveConfigCommand { get; }
+        public ICommand ClearLogCommand { get; }
+        public ICommand FaultResetCommand { get; }
+        public ICommand ReadTestCommand { get; }
 
         public OperationViewModel()
         {
-            _filteredMessageList = new ObservableCollection<MessageItem>();
+            Config = AppConfig.Load();
 
-            SerialPortAdapter.MessageRecieved += buffer =>
+            _rollerDiameterMm = Config.Roller.DiameterMm;
+            _ratedPowerKw = Config.Motor.RatedPowerKw;
+            _ratedSpeedRpm = Config.Motor.RatedSpeedRpm;
+            _ratedTorqueNm = Config.Motor.RatedTorqueNm;
+            _controlFramesOnly = Config.Ui.ControlFramesOnly;
+            _simulation = Config.Ui.Simulation;
+
+            _serial.SlaveId = (byte)Config.Drive.SlaveId;
+            _serial.TimeoutMs = Config.Drive.TimeoutMs;
+            _serial.Retries = Config.Drive.Retries;
+            _serial.Baudrate = Config.Serial.Baudrate;
+            _serial.FrameSent += OnFrameSent;
+            _serial.FrameReceived += OnFrameReceived;
+
+            ConnectCommand = new AsyncCommand(async _ => await ToggleConnectionAsync());
+            ScanCommand = new SyncCommand(_ => ScanPorts());
+            EnableCommand = new AsyncCommand(async _ => await ToggleEnableAsync());
+            ForwardCommand = new AsyncCommand(async _ => await SetDirectionAsync(1));
+            ReverseCommand = new AsyncCommand(async _ => await SetDirectionAsync(2));
+            StopCommand = new AsyncCommand(async _ => await StopAsync());
+            ApplyCommand = new AsyncCommand(async _ => await ApplySetpointsAsync());
+            SaveConfigCommand = new SyncCommand(_ => { SaveConfig(); Status("配置已保存到 " + AppConfig.ConfigPath, OkBrush); });
+            ClearLogCommand = new SyncCommand(_ => MessageList.Clear());
+            FaultResetCommand = new AsyncCommand(async _ => await FaultResetAsync());
+            ReadTestCommand = new AsyncCommand(async _ => await ReadTestAsync());
+
+            ScanPorts();
+
+            if (!string.IsNullOrWhiteSpace(Config.Serial.PortName) && DevInfos.Contains(Config.Serial.PortName))
             {
-                SendAndReceive(buffer, 1);
-                return true;
-            };
-            SerialPortAdapter.MessageTransmited += buffer =>
+                _selectedPort = Config.Serial.PortName;
+            }
+            else if (DevInfos.Count > 0)
             {
-                SendAndReceive(buffer, 0);
-                return true;
-            };
+                _selectedPort = DevInfos[0];
+            }
+
+            if (_simulation) StartLoops();
         }
 
-        // 连接 / 断开
-        public ICommand ConnectAction => new AsyncCommand(async sender =>
+        // ==================== 连接 ====================
+        private void ScanPorts()
         {
-            if (!IsConnectButtonEnabled)
+            if (_serial.ScanPort() == 0)
             {
-                IsConnectButtonEnabled = 0 == SerialPortAdapter.Open();
-
-                if (IsConnectButtonEnabled)
+                DevInfos.Clear();
+                foreach (var name in _serial.DevInfos.Keys)
                 {
-                    StartSendChannel();
+                    DevInfos.Add(name);
                 }
+                if (SelectedPort == null && DevInfos.Count > 0) SelectedPort = DevInfos[0];
+                Status($"扫描到 {DevInfos.Count} 个串口。", InfoBrush);
             }
             else
             {
-                StopSendChannel();
-
-                SerialPortAdapter.Stop();
-                _enableTask = null;
-                IsConnectButtonEnabled = false;
-            }
-        });
-
-        // 使能
-        public ICommand EnableCommand => new SyncCommand(sender =>
-        {
-            DriveEnable = !DriveEnable;
-            if (_enableTask == null)
-                _enableTask = Task.Run(async () =>
-                {
-                    while (IsConnectButtonEnabled)
-                    {
-                        byte[]? data = null;
-                        try
-                        {
-
-
-                            if (DriveEnable)
-                            {
-                                data = new byte[] { 0x01, 0x06, 0x0D, 0x0B, 0x00, 0x01 };
-                                if (_direction == 1)
-                                {
-                                    data[5] |= 0x10;
-                                }
-                                else if (_direction == 2)
-                                {
-                                    data[5] |= 0x20;
-                                }
-                                await _sendDataChannel.Writer.WriteAsync(data);
-                                await Task.Delay(300);
-                            }
-                            else
-                            {
-                                data = new byte[] { 0x01, 0x06, 0x0D, 0x0B, 0x00, 0x00 };
-                                await _sendDataChannel.Writer.WriteAsync(data);
-                                await Task.Delay(500);
-                            }
-                        }
-                        catch
-                        {
-                            data = new byte[] { 0x01, 0x06, 0x0D, 0x0B, 0x00, 0x00 };
-
-                        }
-                        finally
-                        {
-                            if (data == null) data = new byte[] { 0x01, 0x06, 0x0D, 0x0B, 0x00, 0x00 };
-                            await _sendDataChannel.Writer.WriteAsync(data);
-                            await Task.Delay(300);
-                        }
-
-                    }
-                });
-
-        });
-
-
-        // 正传
-        public ICommand ForwardCommand => new AsyncCommand(async sender =>
-        {
-            byte[] data = { 0x01, 0x06, 0x46, 0x04, 0x00, 0x00 };
-            //设置下发速度
-            data[4] = (byte)(MotorSpeed >> 8);
-            data[5] = (byte)(MotorSpeed & 0xFF);
-
-            await _sendDataChannel.Writer.WriteAsync(data);
-
-            _direction = 1;
-             data =new byte[] { 0x01, 0x06, 0x0d, 0x0b, 0x00, 0x01 };
-            await _sendDataChannel.Writer.WriteAsync(data);
-        });
-
-        // 反转
-        public ICommand ReverseCommand => new AsyncCommand(async sender =>
-        {
-            byte[] data = { 0x01, 0x06, 0x46, 0x04, 0x00, 0x00 };
-            //设置下发速度
-            data[4] = (byte)(MotorSpeed >> 8);
-            data[5] = (byte)(MotorSpeed & 0xFF);
-
-            await _sendDataChannel.Writer.WriteAsync(data);
-
-            _direction = 2;
-            data = new byte[] { 0x01, 0x06, 0x02, 0x02, 0x00, 0x01 };
-            await _sendDataChannel.Writer.WriteAsync(data);
-        });
-
-        // 停止
-        public ICommand StopCommand => new AsyncCommand(async sender =>
-        {
-            _direction = 0;
-
-            byte[] data = { 0x01, 0x06, 0x0D, 0x0B, 0x00, 0x00 };
-            await _sendDataChannel.Writer.WriteAsync(data);
-            data = new byte[] { 0x01, 0x06, 0x46, 0x04, 0x00, 0x00 };
-            await _sendDataChannel.Writer.WriteAsync(data);
-        });
-
-        // 清空报文
-        public ICommand ClearMessageCommand => new AsyncCommand(async sender =>
-        {
-            MessageList.Clear();
-
-        });
-
-        public ICommand ScanAction => new AsyncCommand(async sender =>
-        {
-            int result = SerialPortAdapter.ScanPort();
-            DevInfos.Clear();
-            if (result == 0)
-            {
-                foreach (var item in SerialPortAdapter.DevInfos)
-                {
-                    DevInfos.Add(item.Value);
-                }
-            }
-        });
-
-        public ICommand PlayBack => new AsyncCommand(async sender =>
-        {
-            WhetherReplay = true;
-            MessageItem[] MessageListBack = new MessageItem[MessageList.Count];
-            for (int i = 0; i < MessageList.Count; i++)
-            {
-                MessageListBack[MessageList.Count - 1 - i] = new MessageItem
-                {
-                    Time = MessageList[i].Time,
-                    Dir = MessageList[i].Dir,
-                    Hex = MessageList[i].Hex,
-                    DirColor = MessageList[i].DirColor
-                };
-            }
-            MessageList.Clear();
-            foreach (var item in MessageListBack)
-            {
-                byte[] bytes = ConvertHexStringToByteArray(item.Hex);
-                SerialPortAdapter.Transmit(bytes, false);
-                await Task.Delay(400);
-                while (WhetherReplayPase)
-                {
-                    await Task.Delay(100);
-                }
-            }
-            WhetherReplay = false;
-        });
-
-        public ICommand PlayBackPase => new AsyncCommand(async sender =>
-        {
-            WhetherReplayPase = !WhetherReplayPase;
-        });
-
-        private bool DriveEnable { get; set; }
-
-        // ===================== 正确的异步发送通道 =====================
-        private void StartSendChannel()
-        {
-            _sendChannelCts = new CancellationTokenSource();
-            _sendChannelTask = Task.Run(SendChannelWorkerAsync, _sendChannelCts.Token);
-        }
-
-        private void StopSendChannel()
-        {
-            _sendChannelCts?.Cancel();
-            _sendChannelTask?.Wait(500);
-            _sendChannelCts?.Dispose();
-            _sendChannelCts = null;
-            _sendChannelTask = null;
-        }
-
-        /// <summary>
-        /// 异步发送工作者：200ms周期，读取超时100ms
-        /// </summary>
-        private async Task SendChannelWorkerAsync()
-        {
-            while (!_sendChannelCts!.Token.IsCancellationRequested && IsConnectButtonEnabled)
-            {
-                try
-                {
-                    var data = await ReadChannelWithTimeoutAsync(100);
-                    if (data != null)
-                    {
-                        SerialPortAdapter.Transmit(data);
-                    }
-                }
-                catch { }
-
-                await Task.Delay(200);
+                Status("串口枚举失败。", ErrorBrush);
             }
         }
 
-        /// <summary>
-        /// 通道读取 + 100ms 超时（CancellationToken 正确用法）
-        /// </summary>
-        private async Task<byte[]?> ReadChannelWithTimeoutAsync(int timeoutMs)
+        private async Task ToggleConnectionAsync()
         {
-            using var cts = new CancellationTokenSource(timeoutMs);
-            try
+            if (IsConnected)
             {
-                return await _sendDataChannel.Reader.ReadAsync(cts.Token);
-            }
-            catch
-            {
-                // 超时或取消，返回空
-                return null;
-            }
-        }
-
-        // ===================== 工具方法 =====================
-        private byte[] ConvertHexStringToByteArray(string hex)
-        {
-            hex = hex.Replace("-", "");
-            byte[] bytes = new byte[hex.Length / 2];
-            for (int i = 0; i < bytes.Length; i++)
-            {
-                bytes[i] = Convert.ToByte(hex.Substring(i * 2, 2), 16);
-            }
-            return bytes;
-        }
-
-        private void SendAndReceive(byte[] connect, int model)
-        {
-            if (model == 0)
-            {
-                AddMessage("TX", connect, Brushes.DarkBlue);
-            }
-            else
-            {
-                if (WhetherReplay) return;
-                AddMessage("RX", connect, Brushes.DarkGreen);
-            }
-        }
-
-        private void AddMessage(string dir, byte[] hex, Brush color)
-        {
-            if (!Application.Current.Dispatcher.CheckAccess())
-            {
-                Application.Current.Dispatcher.Invoke(() => AddMessage(dir, hex, color));
+                await DisconnectAsync();
                 return;
             }
 
-            var item = new MessageItem
+            if (string.IsNullOrWhiteSpace(SelectedPort))
             {
-                Time = DateTime.Now.ToString("HH:mm:ss.fff"),
-                Dir = dir,
-                Hex = BitConverter.ToString(hex),
-                DirColor = color
-            };
+                Status("请先选择串口。", WarnBrush);
+                return;
+            }
 
-            MessageList.Insert(0, item);
+            _serial.PortName = SelectedPort;
+            _serial.Baudrate = Config.Serial.Baudrate;
+            _serial.DataBits = Config.Serial.DataBits;
+            _serial.StopBits = (byte)Config.Serial.StopBits;
+            _serial.SlaveId = (byte)Config.Drive.SlaveId;
+
+            if (_serial.Open() == 0)
+            {
+                IsConnected = true;
+                _commOk = 0;
+                _commFail = 0;
+                Status("串口已连接，正在读取驱动器数据…", OkBrush);
+                StartLoops();
+
+                var regs = await _serial.ReadHoldingRegistersAsync(
+                    (ushort)Config.Drive.FeedbackStartRegister,
+                    (ushort)Math.Max(3, Config.Drive.FeedbackRegisterCount));
+                if (regs == null)
+                {
+                    Status($"串口已连接，但读反馈寄存器失败：{_serial.LastError}", WarnBrush);
+                }
+                else
+                {
+                    Status("通讯正常，实时数据已刷新。", OkBrush);
+                }
+            }
+            else
+            {
+                IsConnected = false;
+                Status($"串口打开失败：{_serial.LastError}", ErrorBrush);
+            }
+        }
+
+        private async Task DisconnectAsync()
+        {
+            try
+            {
+                if (IsEnabled)
+                {
+                    IsEnabled = false;
+                    await WriteControlWordAsync(CancellationToken.None);
+                }
+            }
+            catch { }
+
+            StopLoops();
+            _serial.Stop();
+            IsConnected = false;
+            Status("已断开连接。", InfoBrush);
+        }
+
+        // ==================== 运行循环 ====================
+        private void StartLoops()
+        {
+            StopLoops();
+            _loopCts = new CancellationTokenSource();
+            var ct = _loopCts.Token;
+            _pollTask = Task.Run(() => PollLoopAsync(ct));
+            _controlTask = Task.Run(() => ControlLoopAsync(ct));
+        }
+
+        private void StopLoops()
+        {
+            try
+            {
+                _loopCts?.Cancel();
+            }
+            catch { }
+            _loopCts?.Dispose();
+            _loopCts = null;
+            _pollTask = null;
+            _controlTask = null;
+        }
+
+        private async Task PollLoopAsync(CancellationToken ct)
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                try
+                {
+                    if (Simulation) SimulateStep();
+                    else if (IsConnected) await PollOnceAsync(ct);
+                }
+                catch (OperationCanceledException) { break; }
+                catch (Exception ex) { Log.Error(ex, "轮询循环异常"); }
+
+                try { await Task.Delay(Math.Max(50, Config.Drive.PollIntervalMs), ct); }
+                catch (OperationCanceledException) { break; }
+            }
+        }
+
+        private async Task ControlLoopAsync(CancellationToken ct)
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                try
+                {
+                    if (!Simulation && IsConnected && IsEnabled && !_tripped)
+                    {
+                        _tick++;
+
+                        if (Mode == RunMode.Dragging)
+                        {
+                            await WriteTorqueCommandAsync(ct);
+                        }
+                        else if (_tick % 3 == 0)
+                        {
+                            await WriteSpeedCommandAsync(ct);
+                        }
+
+                        await WriteControlWordAsync(ct);
+                    }
+                }
+                catch (OperationCanceledException) { break; }
+                catch (Exception ex) { Log.Error(ex, "控制循环异常"); }
+
+                try { await Task.Delay(300, ct); }
+                catch (OperationCanceledException) { break; }
+            }
+        }
+
+        private async Task PollOnceAsync(CancellationToken ct)
+        {
+            var drive = Config.Drive;
+            ushort count = (ushort)Math.Max(3, drive.FeedbackRegisterCount);
+
+            _pollingTransaction = true;
+            ushort[]? regs;
+            try
+            {
+                regs = await _serial.ReadHoldingRegistersAsync((ushort)drive.FeedbackStartRegister, count, ct);
+            }
+            finally
+            {
+                _pollingTransaction = false;
+            }
+
+            if (regs == null)
+            {
+                _commFail++;
+                UpdateCommQuality();
+                return;
+            }
+
+            _commOk++;
+            UpdateCommQuality();
+
+            double rpm = ReadSigned(regs, drive.SpeedFeedbackIndex, drive.SpeedFeedbackIs32Bit, drive.LowWordFirst)
+                         * drive.SpeedFeedbackScale;
+            double torquePercent = ReadSigned(regs, drive.TorqueFeedbackIndex, drive.TorqueFeedbackIs32Bit, drive.LowWordFirst)
+                                   * drive.TorqueFeedbackScale;
+
+            ApplyReadings(rpm, torquePercent);
+        }
+
+        /// <summary>从寄存器块中取出有符号量（16 位或 32 位）。</summary>
+        private static double ReadSigned(ushort[] regs, int index, bool is32Bit, bool lowWordFirst)
+        {
+            if (regs == null || index < 0 || index >= regs.Length) return 0;
+
+            if (!is32Bit)
+            {
+                return unchecked((short)regs[index]);
+            }
+
+            int next = index + 1;
+            if (next >= regs.Length) return unchecked((short)regs[index]);
+
+            int raw = lowWordFirst
+                ? (regs[index] | (regs[next] << 16))
+                : ((regs[index] << 16) | regs[next]);
+
+            return raw;
+        }
+
+        private void UpdateCommQuality()
+        {
+            long total = _commOk + _commFail;
+            if (total <= 0) return;
+            double rate = _commOk * 100.0 / total;
+            RunOnUi(() => CommQuality = $"{rate:F1}%  ({_commOk}/{total})");
+        }
+
+        private void ApplyReadings(double rpm, double torquePercent)
+        {
+            RunOnUi(() =>
+            {
+                ActualSpeedRpm = rpm;
+                ActualSpeedKmh = RollerMath.RpmToKmh(rpm, RollerDiameterMm);
+                ActualTorquePercent = torquePercent;
+                ActualTorqueNm = RollerMath.PercentToNm(torquePercent, EffectiveRatedTorqueNm);
+                ActualPowerKw = RollerMath.PowerKw(ActualTorqueNm, rpm);
+
+                UpdateTrend();
+                CheckSafety(rpm);
+            });
+        }
+
+        private void CheckSafety(double rpm)
+        {
+            if (!IsEnabled || Mode != RunMode.Dragging) return;
+
+            double limit = Config.Safety.MaxSpeedKmh;
+            if (Math.Abs(ActualSpeedKmh) <= limit) return;
+
+            IsOverSpeed = true;
+            _tripped = true;
+            IsEnabled = false;
+
+            Status($"超速保护动作：实测 {ActualSpeedKmh:F1} km/h 超过 {limit:F0} km/h，已撤销使能。", ErrorBrush);
+            _ = EmergencyStopAsync();
+        }
+
+        private async Task EmergencyStopAsync()
+        {
+            try
+            {
+                await WriteTorqueCommandAsync(CancellationToken.None, forceZero: true);
+                await WriteControlWordAsync(CancellationToken.None);
+                await WriteSpeedSetAsync(0, CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "紧急停止指令下发失败");
+            }
+        }
+
+        // ==================== 控制 ====================
+        private async Task ToggleEnableAsync()
+        {
+            if (!CanOperate)
+            {
+                Status("请先连接串口，或打开模拟数据。", WarnBrush);
+                return;
+            }
+
+            if (IsEnabled)
+            {
+                IsEnabled = false;
+                await WriteControlWordAsync(CancellationToken.None);
+                await WriteTorqueCommandAsync(CancellationToken.None, forceZero: true);
+                await WriteSpeedSetAsync(0, CancellationToken.None);
+                Status("已撤销使能。", InfoBrush);
+                return;
+            }
+
+            _tripped = false;
+            IsOverSpeed = false;
+
+            if (Mode == RunMode.Dragging)
+            {
+                await EnterTorqueModeAsync(CancellationToken.None);
+                await WriteTorqueCommandAsync(CancellationToken.None, forceZero: true);
+            }
+            else
+            {
+                await EnterSpeedModeAsync(CancellationToken.None);
+                await WriteSpeedSetAsync(TargetSpeedRpm, CancellationToken.None);
+            }
+
+            IsEnabled = true;
+
+            if (!Simulation)
+            {
+                bool ok = await WriteControlWordAsync(CancellationToken.None);
+                if (!ok)
+                {
+                    IsEnabled = false;
+                    Status($"使能指令下发失败：{_serial.LastError}", ErrorBrush);
+                    return;
+                }
+            }
+
+            Status(Mode == RunMode.Towing
+                ? $"使能成功：目标 {TargetSpeedKmh:F1} km/h（{TargetSpeedRpm:F0} rpm）。"
+                : $"使能成功：被拖行模式，阻力矩 {DragTorqueNm:F1} N·m。", OkBrush);
+        }
+
+        private async Task SetDirectionAsync(int direction)
+        {
+            if (!CanOperate)
+            {
+                Status("请先连接串口，或打开模拟数据。", WarnBrush);
+                return;
+            }
+            if (Mode == RunMode.Dragging)
+            {
+                Status("被拖行模式下不控制转向，转速由车轮决定。", WarnBrush);
+                return;
+            }
+
+            _direction = direction;
+            IsEnabled = true;
+
+            if (!Simulation)
+            {
+                await WriteSpeedSetAsync(TargetSpeedRpm, CancellationToken.None);
+                await WriteControlWordAsync(CancellationToken.None);
+                if (Config.Drive.LegacyDirectionRegister > 0)
+                {
+                    ushort value = (ushort)(direction == 2
+                        ? Config.Drive.ReverseDirectionValue
+                        : Config.Drive.ForwardDirectionValue);
+                    await WriteRegisterAsync(Config.Drive.LegacyDirectionRegister, value, CancellationToken.None);
+                }
+            }
+
+            Status(direction == 1 ? "正转运行。" : "反转运行。", OkBrush);
+        }
+
+        private async Task StopAsync()
+        {
+            _direction = 0;
+            IsEnabled = false;
+            IsOverSpeed = false;
+
+            if (!Simulation && IsConnected)
+            {
+                await WriteSpeedSetAsync(0, CancellationToken.None);
+                await WriteTorqueCommandAsync(CancellationToken.None, forceZero: true);
+                await WriteControlWordAsync(CancellationToken.None);
+                if (Config.Drive.LegacyDirectionRegister > 0)
+                {
+                    await WriteRegisterAsync(Config.Drive.LegacyDirectionRegister,
+                        (ushort)Config.Drive.ForwardDirectionValue, CancellationToken.None);
+                }
+            }
+
+            Status("已停止。", InfoBrush);
+        }
+
+        /// <summary>运行中切换模式时，重新写控制模式与设定值。</summary>
+        private async Task ReapplyModeAsync()
+        {
+            try
+            {
+                if (Mode == RunMode.Dragging)
+                {
+                    await EnterTorqueModeAsync(CancellationToken.None);
+                    await WriteTorqueCommandAsync(CancellationToken.None, forceZero: true);
+                }
+                else
+                {
+                    await EnterSpeedModeAsync(CancellationToken.None);
+                    await WriteSpeedSetAsync(TargetSpeedRpm, CancellationToken.None);
+                }
+
+                await WriteControlWordAsync(CancellationToken.None);
+                Status(Mode == RunMode.Dragging
+                    ? "已切换到被拖行模式（转矩控制）。"
+                    : "已切换到拖行模式（速度控制）。", OkBrush);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "切换运行模式失败");
+            }
+        }
+
+        private async Task ApplySetpointsAsync()
+        {
+            if (!Simulation && !IsConnected)
+            {
+                Status("未连接设备，设定值已保存但未下发。", WarnBrush);
+                SaveConfig();
+                return;
+            }
+
+            if (Mode == RunMode.Towing)
+            {
+                if (!Simulation && IsEnabled) await WriteSpeedSetAsync(TargetSpeedRpm, CancellationToken.None);
+                Status($"已应用：{TargetSpeedKmh:F1} km/h = {TargetSpeedRpm:F0} rpm（滚筒 Ø{RollerDiameterMm:F0} mm）。", OkBrush);
+            }
+            else
+            {
+                if (!Simulation && IsEnabled) await WriteTorqueCommandAsync(CancellationToken.None);
+
+                bool overRated = Math.Abs(DragTorquePercent) > 100.0;
+                Status(overRated
+                    ? $"已应用阻力矩 {DragTorqueNm:F1} N·m（{DragTorquePercent:F0}%），已超过额定转矩，请核对电机额定功率 / 转速。"
+                    : $"已应用阻力矩：{DragTorqueNm:F1} N·m = {DragTorquePercent:F1}%。",
+                    overRated ? WarnBrush : OkBrush);
+            }
+
+            SaveConfig();
+        }
+
+        private async Task FaultResetAsync()
+        {
+            if (Simulation) { Status("模拟模式：故障已复位。", OkBrush); return; }
+            if (!IsConnected) { Status("未连接设备。", WarnBrush); return; }
+
+            bool ok = await WriteRegisterAsync(Config.Drive.FaultResetRegister, 1, CancellationToken.None);
+            Status(ok ? "已下发故障复位。" : $"故障复位失败：{_serial.LastError}", ok ? OkBrush : ErrorBrush);
+        }
+
+        private async Task ReadTestAsync()
+        {
+            if (!IsConnected) { DiagnosticText = "未连接设备。"; return; }
+
+            var regs = await _serial.ReadHoldingRegistersAsync(
+                (ushort)Config.Drive.FeedbackStartRegister,
+                (ushort)Math.Max(3, Config.Drive.FeedbackRegisterCount));
+
+            if (regs == null)
+            {
+                DiagnosticText = $"读取失败：{_serial.LastError}";
+                return;
+            }
+
+            DiagnosticText = $"0x{Config.Drive.FeedbackStartRegister:X4} 起 {regs.Length} 个字：" +
+                             string.Join(" ", regs.Select(r => $"0x{r:X4}({(short)r})"));
+        }
+
+        // ==================== 寄存器写入 ====================
+        private async Task<bool> WriteControlWordAsync(CancellationToken ct)
+        {
+            int value = 0;
+            if (IsEnabled && !_tripped)
+            {
+                value |= Config.Drive.EnableBitMask;
+                if (_direction == 1) value |= Config.Drive.ForwardBitMask;
+                else if (_direction == 2) value |= Config.Drive.ReverseBitMask;
+            }
+
+            return await WriteRegisterAsync(Config.Drive.ControlWordRegister, (ushort)value, ct);
+        }
+
+        private async Task<bool> WriteSpeedSetAsync(double rpm, CancellationToken ct)
+        {
+            return await WriteScaledAsync(Config.Drive.SpeedSetRegister, rpm,
+                Config.Drive.SpeedSetIs32Bit, Config.Drive.SpeedSetUnitRpm, ct);
+        }
+
+        private Task<bool> WriteSpeedCommandAsync(CancellationToken ct) => WriteSpeedSetAsync(TargetSpeedRpm, ct);
+
+        private async Task<bool> WriteTorqueCommandAsync(CancellationToken ct, bool forceZero = false)
+        {
+            double percent = 0;
+
+            if (!forceZero)
+            {
+                double magnitude = Math.Abs(DragTorquePercent);
+                double sign;
+
+                if (Math.Abs(ActualSpeedRpm) < Config.Safety.DragZeroSpeedRpm)
+                {
+                    sign = Config.Safety.DragTorqueSign;
+                }
+                else
+                {
+                    sign = Math.Sign(ActualSpeedRpm) * Config.Safety.DragTorqueSign;
+                }
+
+                percent = magnitude * sign;
+                percent = Math.Clamp(percent, -300.0, 300.0);
+            }
+
+            return await WriteScaledAsync(Config.Drive.TorqueSetRegister, percent,
+                Config.Drive.TorqueSetIs32Bit, Config.Drive.TorqueSetUnitPercent, ct);
+        }
+
+        private async Task<bool> WriteScaledAsync(int address, double value, bool is32Bit, double countsPerUnit, CancellationToken ct)
+        {
+            if (is32Bit)
+            {
+                long raw = (long)Math.Round(value * countsPerUnit);
+                raw = Math.Clamp(raw, int.MinValue, int.MaxValue);
+
+                ushort high = (ushort)((raw >> 16) & 0xFFFF);
+                ushort low = (ushort)(raw & 0xFFFF);
+                ushort[] words = Config.Drive.LowWordFirst
+                    ? new[] { low, high }
+                    : new[] { high, low };
+
+                return await _serial.WriteMultipleRegistersAsync((ushort)address, words, ct);
+            }
+
+            int raw16 = (int)Math.Round(value * countsPerUnit);
+            raw16 = Math.Clamp(raw16, short.MinValue, short.MaxValue);
+            return await WriteRegisterAsync(address, unchecked((ushort)(short)raw16), ct);
+        }
+
+        private Task<bool> WriteRegisterAsync(int address, ushort value, CancellationToken ct) =>
+            _serial.WriteSingleRegisterAsync((ushort)address, value, ct);
+
+        private async Task EnterSpeedModeAsync(CancellationToken ct)
+        {
+            if (!Config.Drive.AutoSwitchMode || Simulation) return;
+
+            await WriteRegisterAsync(Config.Drive.ControlModeRegister, (ushort)Config.Drive.SpeedModeValue, ct);
+        }
+
+        private async Task EnterTorqueModeAsync(CancellationToken ct)
+        {
+            if (!Config.Drive.AutoSwitchMode || Simulation) return;
+
+            await WriteRegisterAsync(Config.Drive.ControlModeRegister, (ushort)Config.Drive.TorqueModeValue, ct);
+            await WriteRegisterAsync(Config.Drive.TorqueSourceRegister, (ushort)Config.Drive.TorqueSourceCommValue, ct);
+
+            double limitRpm = RollerMath.KmhToRpm(Config.Safety.MaxSpeedKmh, RollerDiameterMm);
+            ushort limit = (ushort)Math.Clamp((int)Math.Round(Math.Abs(limitRpm)), 0, 6000);
+            await WriteRegisterAsync(Config.Drive.SpeedLimitPositiveRegister, limit, ct);
+            await WriteRegisterAsync(Config.Drive.SpeedLimitNegativeRegister, limit, ct);
+        }
+
+        // ==================== 模拟 ====================
+        private void SimulateStep()
+        {
+            RunOnUi(() =>
+            {
+                _simPhase += 0.05;
+
+                double targetRpm;
+                double targetTorquePercent;
+
+                if (Mode == RunMode.Towing)
+                {
+                    targetRpm = IsEnabled ? TargetSpeedRpm : 0;
+                    targetTorquePercent = IsEnabled
+                        ? 6 + 4 * Math.Sin(_simPhase) + _random.NextDouble() * 1.5
+                        : 0;
+                }
+                else
+                {
+                    targetRpm = IsEnabled ? 950 + 60 * Math.Sin(_simPhase * 0.7) : 0;
+                    double magnitude = Math.Abs(DragTorquePercent);
+                    targetTorquePercent = IsEnabled ? (targetRpm >= 0 ? -magnitude : magnitude) : 0;
+                }
+
+                double noise = (_random.NextDouble() - 0.5) * (IsEnabled ? 4 : 0);
+                _simRpm += (targetRpm - _simRpm) * 0.18 + noise;
+                if (Math.Abs(_simRpm) < 0.5 && Math.Abs(targetRpm) < 0.5) _simRpm = 0;
+
+                ActualSpeedRpm = _simRpm;
+                ActualSpeedKmh = RollerMath.RpmToKmh(_simRpm, RollerDiameterMm);
+                ActualTorquePercent += (targetTorquePercent - ActualTorquePercent) * 0.3;
+                ActualTorqueNm = RollerMath.PercentToNm(ActualTorquePercent, EffectiveRatedTorqueNm);
+                ActualPowerKw = RollerMath.PowerKw(ActualTorqueNm, _simRpm);
+
+                CommQuality = "模拟";
+                UpdateTrend();
+            });
+        }
+
+        // ==================== 趋势 ====================
+        private void UpdateTrend()
+        {
+            double maxSpeed = Math.Max(10, Math.Ceiling(Math.Abs(ActualSpeedKmh) * 1.2 / 10) * 10);
+            if (maxSpeed > _speedScale * 1.5 || maxSpeed < _speedScale * 0.4) _speedScale = maxSpeed;
+
+            Push(_speedHistory, 100 - Math.Clamp(ActualSpeedKmh / _speedScale, 0, 1) * 100);
+            Push(_torqueHistory, 50 - Math.Clamp(ActualTorquePercent / 150.0, -1, 1) * 50);
+
+            SpeedTrendPoints = BuildPoints(_speedHistory);
+            TorqueTrendPoints = BuildPoints(_torqueHistory);
+        }
+
+        private static void Push(List<double> history, double value)
+        {
+            history.Add(value);
+            if (history.Count > TREND_CAPACITY) history.RemoveAt(0);
+        }
+
+        private static PointCollection BuildPoints(List<double> history)
+        {
+            var points = new PointCollection(history.Count);
+            int n = history.Count;
+            for (int i = 0; i < n; i++)
+            {
+                double x = n > 1 ? i * 100.0 / (n - 1) : 0;
+                points.Add(new Point(x, history[i]));
+            }
+            return points;
+        }
+
+        // ==================== 报文 ====================
+        private void OnFrameSent(byte[] frame) => AddMessage("TX", frame, Brushes.DarkBlue);
+
+        private void OnFrameReceived(byte[] frame) => AddMessage("RX", frame, Brushes.DarkGreen);
+
+        private void AddMessage(string dir, byte[] data, Brush color)
+        {
+            if (_pollingTransaction && ControlFramesOnly) return;
+
+            RunOnUi(() =>
+            {
+                MessageList.Insert(0, new MessageItem
+                {
+                    Time = DateTime.Now.ToString("HH:mm:ss.fff"),
+                    Dir = dir,
+                    Hex = BitConverter.ToString(data),
+                    DirColor = color
+                });
+
+                while (MessageList.Count > 400) MessageList.RemoveAt(MessageList.Count - 1);
+            });
+        }
+
+        // ==================== 其它 ====================
+        private void Status(string message, Brush brush)
+        {
+            RunOnUi(() =>
+            {
+                StatusMessage = message;
+                StatusBrush = brush;
+            });
+        }
+
+        private static void RunOnUi(Action action)
+        {
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher == null || dispatcher.CheckAccess())
+            {
+                action();
+            }
+            else
+            {
+                dispatcher.BeginInvoke(action);
+            }
+        }
+
+        private bool SetField<T>(ref T field, T value, [System.Runtime.CompilerServices.CallerMemberName] string? name = null)
+        {
+            if (Equals(field, value)) return false;
+            field = value;
+            OnPropertyChanged(name);
+            return true;
+        }
+
+        private void SaveConfig()
+        {
+            Config.Roller.DiameterMm = RollerDiameterMm;
+            Config.Ui.ControlFramesOnly = ControlFramesOnly;
+            Config.Ui.Simulation = Simulation;
+            Config.Save();
+        }
+
+        public void Dispose()
+        {
+            try
+            {
+                StopLoops();
+                if (IsEnabled) WriteControlWordAsync(CancellationToken.None).Wait(300);
+            }
+            catch { }
+            _serial.Dispose();
         }
     }
 }
+

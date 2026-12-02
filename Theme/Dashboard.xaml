@@ -1,0 +1,302 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!--  ===== 基础色板 =====  -->
+    <Color x:Key="Color.Accent">#1E54C2</Color>
+    <SolidColorBrush x:Key="Brush.Accent" Color="#1E54C2" />
+    <SolidColorBrush x:Key="Brush.AccentDark" Color="#0B2A6F" />
+    <SolidColorBrush x:Key="Brush.AccentSoft" Color="#EEF3FF" />
+    <SolidColorBrush x:Key="Brush.Page" Color="#F2F5FA" />
+    <SolidColorBrush x:Key="Brush.Card" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="Brush.Line" Color="#E3E8F0" />
+    <SolidColorBrush x:Key="Brush.Text" Color="#1B2333" />
+    <SolidColorBrush x:Key="Brush.SubText" Color="#6B7688" />
+    <SolidColorBrush x:Key="Brush.Success" Color="#12B76A" />
+    <SolidColorBrush x:Key="Brush.Danger" Color="#E5484D" />
+    <SolidColorBrush x:Key="Brush.Warning" Color="#F79009" />
+    <SolidColorBrush x:Key="Brush.Torque" Color="#F79009" />
+
+    <LinearGradientBrush x:Key="Brush.BrandGradient" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Offset="0" Color="#2C6BE0" />
+        <GradientStop Offset="1" Color="#0B2A6F" />
+    </LinearGradientBrush>
+
+    <!--  ===== 卡片 =====  -->
+    <Style x:Key="XCard" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource Brush.Card}" />
+        <Setter Property="BorderBrush" Value="{StaticResource Brush.Line}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="14" />
+        <Setter Property="Padding" Value="13" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+    </Style>
+
+    <Style x:Key="XKpiCard" BasedOn="{StaticResource XCard}" TargetType="Border">
+        <Setter Property="Padding" Value="14,12" />
+        <Setter Property="Margin" Value="0,0,0,0" />
+    </Style>
+
+    <!--  ===== 文字 =====  -->
+    <Style x:Key="PageTitle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="21" />
+        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="Foreground" Value="{StaticResource Brush.Text}" />
+    </Style>
+
+    <Style x:Key="PageSubtitle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{StaticResource Brush.SubText}" />
+        <Setter Property="Margin" Value="0,3,0,0" />
+    </Style>
+
+    <Style x:Key="SectionTitle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{StaticResource Brush.Text}" />
+    </Style>
+
+    <Style x:Key="XCaption" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{StaticResource Brush.SubText}" />
+    </Style>
+
+    <Style x:Key="KpiCaption" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{StaticResource Brush.SubText}" />
+        <Setter Property="Margin" Value="0,0,0,6" />
+    </Style>
+
+    <Style x:Key="KpiValue" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="34" />
+        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="Foreground" Value="{StaticResource Brush.Text}" />
+        <Setter Property="FontFamily" Value="Segoe UI, Microsoft YaHei UI" />
+    </Style>
+
+    <Style x:Key="KpiUnit" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Foreground" Value="{StaticResource Brush.SubText}" />
+        <Setter Property="Margin" Value="4,0,0,6" />
+        <Setter Property="VerticalAlignment" Value="Bottom" />
+    </Style>
+
+    <Style x:Key="XHint" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="Foreground" Value="{StaticResource Brush.SubText}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+
+    <!--  ===== 输入框 =====  -->
+    <Style x:Key="XInput" TargetType="TextBox">
+        <Setter Property="Height" Value="36" />
+        <Setter Property="FontSize" Value="15" />
+        <Setter Property="Padding" Value="8,0" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Foreground" Value="{StaticResource Brush.Text}" />
+        <Setter Property="Background" Value="#FBFCFE" />
+        <Setter Property="BorderBrush" Value="#D9DFEA" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CaretBrush" Value="{StaticResource Brush.Accent}" />
+        <Setter Property="SelectionBrush" Value="{StaticResource Brush.Accent}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TextBox">
+                    <Border
+                        x:Name="Bd"
+                        Background="{TemplateBinding Background}"
+                        BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}"
+                        CornerRadius="8"
+                        SnapsToDevicePixels="True">
+                        <ScrollViewer
+                            x:Name="PART_ContentHost"
+                            Margin="{TemplateBinding Padding}"
+                            VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Brush.Accent}" />
+                            <Setter TargetName="Bd" Property="Background" Value="#FFFFFF" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Bd" Property="Background" Value="#F2F4F8" />
+                            <Setter Property="Foreground" Value="#9AA4B6" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!--  ===== 按钮 =====  -->
+    <Style x:Key="XActionBase" TargetType="Button">
+        <Setter Property="Foreground" Value="White" />
+        <Setter Property="FontSize" Value="15" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Height" Value="46" />
+        <Setter Property="Padding" Value="18,0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border
+                        x:Name="Bd"
+                        Background="{TemplateBinding Background}"
+                        BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}"
+                        CornerRadius="10"
+                        SnapsToDevicePixels="True">
+                        <ContentPresenter
+                            Margin="{TemplateBinding Padding}"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Opacity" Value="0.88" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Opacity" Value="0.7" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Bd" Property="Background" Value="#DFE4EC" />
+                            <Setter Property="Foreground" Value="#98A2B3" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="XPrimaryButton" BasedOn="{StaticResource XActionBase}" TargetType="Button">
+        <Setter Property="Background" Value="{StaticResource Brush.Accent}" />
+    </Style>
+
+    <Style x:Key="XSuccessButton" BasedOn="{StaticResource XActionBase}" TargetType="Button">
+        <Setter Property="Background" Value="{StaticResource Brush.Success}" />
+    </Style>
+
+    <Style x:Key="XDangerButton" BasedOn="{StaticResource XActionBase}" TargetType="Button">
+        <Setter Property="Background" Value="{StaticResource Brush.Danger}" />
+    </Style>
+
+    <Style x:Key="XNeutralButton" BasedOn="{StaticResource XActionBase}" TargetType="Button">
+        <Setter Property="Background" Value="#5A6A85" />
+    </Style>
+
+    <Style x:Key="XGhostButton" BasedOn="{StaticResource XActionBase}" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{StaticResource Brush.Accent}" />
+        <Setter Property="BorderBrush" Value="#C9D6F2" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Height" Value="36" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Padding" Value="12,0" />
+    </Style>
+
+    <!--  ===== 模式选择卡 =====  -->
+    <Style x:Key="ModeCard" TargetType="RadioButton">
+        <Setter Property="Margin" Value="0,0,0,8" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Foreground" Value="{StaticResource Brush.Text}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Border
+                        x:Name="Bd"
+                        Padding="12,10"
+                        Background="#FBFCFE"
+                        BorderBrush="{StaticResource Brush.Line}"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        SnapsToDevicePixels="True">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border
+                                x:Name="Dot"
+                                Width="16"
+                                Height="16"
+                                Margin="0,2,10,0"
+                                VerticalAlignment="Top"
+                                Background="Transparent"
+                                BorderBrush="#C3CBD9"
+                                BorderThickness="2"
+                                CornerRadius="8">
+                                <Ellipse
+                                    x:Name="Inner"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    Width="8"
+                                    Height="8"
+                                    Fill="Transparent" />
+                            </Border>
+                            <ContentPresenter Grid.Column="1" VerticalAlignment="Center" />
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Brush.AccentSoft}" />
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Brush.Accent}" />
+                            <Setter TargetName="Dot" Property="BorderBrush" Value="{StaticResource Brush.Accent}" />
+                            <Setter TargetName="Inner" Property="Fill" Value="{StaticResource Brush.Accent}" />
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="#B9C9EC" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!--  ===== 状态胶囊 =====  -->
+    <Style x:Key="XPill" TargetType="Border">
+        <Setter Property="CornerRadius" Value="12" />
+        <Setter Property="Padding" Value="10,4" />
+        <Setter Property="Background" Value="#F2F5FA" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!--  ===== 报文列表项 =====  -->
+    <DataTemplate x:Key="FrameTemplate">
+        <Border
+            Margin="0,0,0,4"
+            Padding="8,6"
+            Background="#FBFCFE"
+            BorderBrush="{StaticResource Brush.Line}"
+            BorderThickness="1"
+            CornerRadius="6">
+            <StackPanel>
+                <DockPanel>
+                    <TextBlock
+                        Margin="0,0,8,0"
+                        FontFamily="Consolas"
+                        FontSize="11.5"
+                        Foreground="#98A2B3"
+                        Text="{Binding Time}" />
+                    <TextBlock
+                        FontFamily="Consolas"
+                        FontSize="11.5"
+                        FontWeight="Bold"
+                        Foreground="{Binding DirColor}"
+                        Text="{Binding Dir}" />
+                </DockPanel>
+                <TextBlock
+                    Margin="0,2,0,0"
+                    FontFamily="Consolas"
+                    FontSize="12.5"
+                    Foreground="#344054"
+                    Text="{Binding Hex}"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+        </Border>
+    </DataTemplate>
+
+</ResourceDictionary>
+
+
+

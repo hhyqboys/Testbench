@@ -1,0 +1,237 @@
+using System;
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Testbench.Model
+{
+    /// <summary>
+    /// 运行模式。
+    /// </summary>
+    public enum RunMode
+    {
+        /// <summary>拖行模式：电机按设定线速度驱动滚筒转动。</summary>
+        Towing = 0,
+
+        /// <summary>被拖行模式：摩托车后轮摩擦驱动滚筒，电机施加恒定阻力矩。</summary>
+        Dragging = 1
+    }
+
+    public class AppConfig
+    {
+        public SerialConfig Serial { get; set; } = new SerialConfig();
+        public RollerConfig Roller { get; set; } = new RollerConfig();
+        public MotorConfig Motor { get; set; } = new MotorConfig();
+        public DriveConfig Drive { get; set; } = new DriveConfig();
+        public SafetyConfig Safety { get; set; } = new SafetyConfig();
+        public UiConfig Ui { get; set; } = new UiConfig();
+
+        [JsonIgnore]
+        public static string ConfigDirectory =>
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Testbench");
+
+        [JsonIgnore]
+        public static string ConfigPath => Path.Combine(ConfigDirectory, "config.json");
+
+        private static readonly JsonSerializerOptions ReadOptions = new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true,
+            ReadCommentHandling = JsonCommentHandling.Skip,
+            AllowTrailingCommas = true
+        };
+
+        private static readonly JsonSerializerOptions WriteOptions = new JsonSerializerOptions
+        {
+            WriteIndented = true,
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        };
+
+        public static AppConfig Load()
+        {
+            try
+            {
+                if (File.Exists(ConfigPath))
+                {
+                    string json = File.ReadAllText(ConfigPath);
+                    var cfg = JsonSerializer.Deserialize<AppConfig>(json, ReadOptions);
+                    if (cfg != null)
+                    {
+                        cfg.Normalize();
+                        return cfg;
+                    }
+                }
+            }
+            catch
+            {
+                // 配置损坏时回落到默认值，避免程序无法启动。
+            }
+
+            var def = new AppConfig();
+            def.Normalize();
+            try { def.Save(); } catch { }
+            return def;
+        }
+
+        public void Save()
+        {
+            try
+            {
+                Directory.CreateDirectory(ConfigDirectory);
+                string tmp = ConfigPath + ".tmp";
+                File.WriteAllText(tmp, JsonSerializer.Serialize(this, WriteOptions));
+                File.Copy(tmp, ConfigPath, true);
+                File.Delete(tmp);
+            }
+            catch
+            {
+                // 配置保存失败不影响主流程。
+            }
+        }
+
+        private void Normalize()
+        {
+            Serial ??= new SerialConfig();
+            Roller ??= new RollerConfig();
+            Motor ??= new MotorConfig();
+            Drive ??= new DriveConfig();
+            Safety ??= new SafetyConfig();
+            Ui ??= new UiConfig();
+
+            if (Roller.DiameterMm < 20 || Roller.DiameterMm > 2000) Roller.DiameterMm = 250;
+            if (Serial.Baudrate <= 0) Serial.Baudrate = 57600;
+            if (Drive.SlaveId < 1 || Drive.SlaveId > 247) Drive.SlaveId = 1;
+            if (Drive.PollIntervalMs < 50) Drive.PollIntervalMs = 200;
+            if (Drive.TimeoutMs < 50) Drive.TimeoutMs = 150;
+            if (Drive.Retries < 0) Drive.Retries = 2;
+            if (Motor.RatedSpeedRpm <= 0) Motor.RatedSpeedRpm = 3000;
+            if (Motor.RatedPowerKw <= 0) Motor.RatedPowerKw = 1.0;
+            if (Motor.RatedTorqueNm < 0) Motor.RatedTorqueNm = 0;
+            if (Safety.MaxSpeedKmh <= 0) Safety.MaxSpeedKmh = 120;
+        }
+    }
+
+    public class SerialConfig
+    {
+        /// <summary>上次使用的串口，例如 COM3。</summary>
+        public string PortName { get; set; } = "";
+        public int Baudrate { get; set; } = 57600;
+        public int DataBits { get; set; } = 8;
+        public int StopBits { get; set; } = 1;
+    }
+
+    public class RollerConfig
+    {
+        /// <summary>滚筒直径，单位 mm，默认 250mm。</summary>
+        public double DiameterMm { get; set; } = 250.0;
+    }
+
+    public class MotorConfig
+    {
+        /// <summary>电机额定功率 kW，用于由额定转矩换算机械功率。</summary>
+        public double RatedPowerKw { get; set; } = 1.0;
+
+        /// <summary>电机额定转速 rpm。</summary>
+        public double RatedSpeedRpm { get; set; } = 3000.0;
+
+        /// <summary>电机额定转矩 N·m；填 0 表示由额定功率 / 额定转速自动计算。</summary>
+        public double RatedTorqueNm { get; set; } = 0.0;
+
+        /// <summary>生效的额定转矩。</summary>
+        [JsonIgnore]
+        public double EffectiveRatedTorqueNm =>
+            RatedTorqueNm > 0.01
+                ? RatedTorqueNm
+                : (RatedSpeedRpm > 0.01 ? 9550.0 * RatedPowerKw / RatedSpeedRpm : 0.0);
+    }
+
+    /// <summary>
+    /// 伺服驱动器寄存器映射。全部可在 config.json / 高级设置中修改，换机型不必重新编译。
+    /// 地址书写方式与汇川 Hxx.yy 一致：H0B.00 → 0x0B00。
+    /// </summary>
+    public class DriveConfig
+    {
+        public int SlaveId { get; set; } = 1;
+
+        // ---------- 控制字（使能 / 方向），沿用现有已验证可用地址 0x0D0B ----------
+        public int ControlWordRegister { get; set; } = 0x0D0B;
+        public int EnableBitMask { get; set; } = 0x0001;
+        public int ForwardBitMask { get; set; } = 0x0010;
+        public int ReverseBitMask { get; set; } = 0x0020;
+
+        // ---------- 速度给定（沿用现有地址 0x4604，单位 rpm） ----------
+        public int SpeedSetRegister { get; set; } = 0x4604;
+        public bool SpeedSetIs32Bit { get; set; } = false;
+        /// <summary>每个计数对应的转速 rpm。</summary>
+        public double SpeedSetUnitRpm { get; set; } = 1.0;
+
+        // ---------- 实时反馈 ----------
+        /// <summary>反馈寄存器块起始地址，默认 H0B.00（实际电机转速）。</summary>
+        public int FeedbackStartRegister { get; set; } = 0x0B00;
+        /// <summary>一次读取的寄存器个数，默认 3 个：0B00 转速、0B01 速度指令、0B02 转矩。</summary>
+        public int FeedbackRegisterCount { get; set; } = 3;
+        /// <summary>转速在反馈块中的起始下标。</summary>
+        public int SpeedFeedbackIndex { get; set; } = 0;
+        /// <summary>转矩在反馈块中的起始下标。</summary>
+        public int TorqueFeedbackIndex { get; set; } = 2;
+        /// <summary>转速反馈：每个计数对应的 rpm。</summary>
+        public double SpeedFeedbackScale { get; set; } = 1.0;
+        /// <summary>转矩反馈：每个计数对应的百分比（0.1% 分辨率时填 0.1）。</summary>
+        public double TorqueFeedbackScale { get; set; } = 0.1;
+        public bool SpeedFeedbackIs32Bit { get; set; } = false;
+        public bool TorqueFeedbackIs32Bit { get; set; } = false;
+
+        // ---------- 转矩给定（被拖行模式） ----------
+        /// <summary>转矩给定寄存器，默认 H31.11（通信给定转矩指令，32 位，0.001%）。</summary>
+        public int TorqueSetRegister { get; set; } = 0x3111;
+        public bool TorqueSetIs32Bit { get; set; } = true;
+        /// <summary>每个计数对应的百分比（0.001% 分辨率时填 1000）。</summary>
+        public double TorqueSetUnitPercent { get; set; } = 1000.0;
+        /// <summary>32 位参数低字是否在前（H0C.28=1 时低字在前）。</summary>
+        public bool LowWordFirst { get; set; } = true;
+
+        // ---------- 控制模式切换 ----------
+        /// <summary>切换模式前是否自动写控制模式/转矩来源参数。</summary>
+        public bool AutoSwitchMode { get; set; } = true;
+        public int ControlModeRegister { get; set; } = 0x0200;   // H02.00 控制模式选择
+        public int SpeedModeValue { get; set; } = 0;             // 0-速度模式
+        public int TorqueModeValue { get; set; } = 2;            // 2-转矩模式
+        public int TorqueSourceRegister { get; set; } = 0x0702;  // H07.02 转矩指令选择
+        public int TorqueSourceCommValue { get; set; } = 4;      // 4-通信给定
+        public int SpeedLimitPositiveRegister { get; set; } = 0x0713; // H07.19 转矩模式正向速度限制
+        public int SpeedLimitNegativeRegister { get; set; } = 0x0714; // H07.20 转矩模式负向速度限制
+
+        /// <summary>方向寄存器（沿用现有 0x0602 写法）；填 0 表示不写。</summary>
+        public int LegacyDirectionRegister { get; set; } = 0x0602;
+        public int ForwardDirectionValue { get; set; } = 0;
+        public int ReverseDirectionValue { get; set; } = 1;
+
+        /// <summary>故障复位寄存器 H0D.01。</summary>
+        public int FaultResetRegister { get; set; } = 0x0D01;
+
+        // ---------- 通讯 ----------
+        public int PollIntervalMs { get; set; } = 200;
+        public int TimeoutMs { get; set; } = 150;
+        public int Retries { get; set; } = 2;
+        /// <summary>报文日志是否记录轮询帧（数据量大，默认关闭）。</summary>
+        public bool LogPollingFrames { get; set; } = false;
+    }
+
+    public class SafetyConfig
+    {
+        /// <summary>超速保护阈值，单位 km/h，超过后自动撤销使能。</summary>
+        public double MaxSpeedKmh { get; set; } = 120.0;
+        /// <summary>被拖行模式下阻力矩方向：-1 与转向相反（默认），1 与转向相同。</summary>
+        public int DragTorqueSign { get; set; } = -1;
+        /// <summary>被测转速低于该值时按正向施加阻力矩，避免零点抖动。</summary>
+        public double DragZeroSpeedRpm { get; set; } = 1.0;
+    }
+
+    public class UiConfig
+    {
+        /// <summary>仅显示控制报文（隐藏轮询帧）。</summary>
+        public bool ControlFramesOnly { get; set; } = true;
+        public bool Simulation { get; set; } = false;
+        public double WindowWidth { get; set; } = 1320;
+        public double WindowHeight { get; set; } = 860;
+    }
+}
