@@ -44,6 +44,11 @@ namespace Testbench.ViewModels
         private double _speedScale = 60;
         private int _direction;
 
+        /// <summary>换向减速过程中为 true，控制循环暂停下发速度，避免与减速指令打架。</summary>
+        private volatile bool _switchingDirection;
+        /// <summary>临时速度指令覆盖值（换向减速时置 0）。</summary>
+        private volatile bool _speedOverrideActive;
+
         public AppConfig Config { get; }
 
         // ==================== 连接 ====================
@@ -107,6 +112,7 @@ namespace Testbench.ViewModels
                 {
                     OnPropertyChanged(nameof(EnableButtonText));
                     OnPropertyChanged(nameof(EnableButtonBrush));
+                    OnPropertyChanged(nameof(DirectionText));
                 }
             }
         }
@@ -160,6 +166,11 @@ namespace Testbench.ViewModels
         public Visibility SpeedPanelVisibility => Mode == RunMode.Towing ? Visibility.Visible : Visibility.Collapsed;
 
         public bool IsTowingMode => Mode == RunMode.Towing;
+
+        /// <summary>状态栏显示当前转向，便于确认换向结果。</summary>
+        public string DirectionText => !IsEnabled
+            ? "待机"
+            : (_direction == 2 ? "反转" : _direction == 1 ? "正转" : "使能");
 
         // ==================== 设定值 ====================
         private double _targetSpeedKmh = 30;
@@ -623,7 +634,7 @@ namespace Testbench.ViewModels
                         {
                             await WriteTorqueCommandAsync(ct);
                         }
-                        else if (_tick % 3 == 0)
+                        else if (_tick % 3 == 0 && !_switchingDirection)
                         {
                             await WriteSpeedCommandAsync(ct);
                         }
@@ -796,6 +807,9 @@ namespace Testbench.ViewModels
                 : $"使能成功：被拖行模式，阻力矩 {DragTorqueNm:F1} N·m。", OkBrush);
         }
 
+        /// <summary>
+        /// 切换转向。电机仍在转动时先减速到接近 0 rpm，确认停转后再换向，避免带速反接。
+        /// </summary>
         private async Task SetDirectionAsync(int direction)
         {
             if (!CanOperate)
@@ -808,13 +822,85 @@ namespace Testbench.ViewModels
                 Status("被拖行模式下不控制转向，转速由车轮决定。", WarnBrush);
                 return;
             }
+            if (_switchingDirection)
+            {
+                Status("正在换向减速，请稍候…", WarnBrush);
+                return;
+            }
+            if (IsEnabled && _direction == direction)
+            {
+                Status(direction == 1 ? "当前已是正转运行。" : "当前已是反转运行。", InfoBrush);
+                return;
+            }
 
+            bool running = IsEnabled && (Simulation || IsConnected);
+            double speed = Math.Abs(ActualSpeedRpm);
+            double stopThreshold = Config.Safety.DirectionSwitchSpeedRpm;
+
+            // 未运行或已停转：直接换向
+            if (!running || speed <= stopThreshold)
+            {
+                await ApplyDirectionAsync(direction, running);
+                return;
+            }
+
+            _switchingDirection = true;
+            try
+            {
+                Status($"换向准备：{speed:F0} rpm → 0，减速中…", WarnBrush);
+                _speedOverrideActive = true;
+
+                if (!Simulation)
+                {
+                    await WriteSpeedSetAsync(0, CancellationToken.None);
+                    await WriteControlWordAsync(CancellationToken.None);
+                }
+
+                int timeout = Config.Safety.DirectionSwitchTimeoutMs;
+                var started = DateTime.UtcNow;
+                int ticks = 0;
+                while (Math.Abs(ActualSpeedRpm) > stopThreshold)
+                {
+                    if ((DateTime.UtcNow - started).TotalMilliseconds > timeout)
+                    {
+                        _speedOverrideActive = false;
+                        if (!Simulation)
+                        {
+                            await WriteSpeedSetAsync(TargetSpeedRpm, CancellationToken.None);
+                        }
+                        Status($"减速超时（当前 {ActualSpeedRpm:F0} rpm），已放弃换向，仍保持原方向。", ErrorBrush);
+                        return;
+                    }
+
+                    if (++ticks % 8 == 0)
+                    {
+                        Status($"换向准备：减速中 {ActualSpeedRpm:F0} rpm → 0…", WarnBrush);
+                    }
+
+                    await Task.Delay(120);
+                }
+
+                _speedOverrideActive = false;
+                Status($"转速已归零（{ActualSpeedRpm:F0} rpm），切换{(direction == 1 ? "正转" : "反转")}…", InfoBrush);
+                await ApplyDirectionAsync(direction, true);
+            }
+            finally
+            {
+                _switchingDirection = false;
+                _speedOverrideActive = false;
+            }
+        }
+
+        /// <summary>写入方向位、方向寄存器并（可选）恢复速度给定。</summary>
+        private async Task ApplyDirectionAsync(int direction, bool resendSpeed)
+        {
             _direction = direction;
             IsEnabled = true;
+            OnPropertyChanged(nameof(DirectionText));
 
             if (!Simulation)
             {
-                await WriteSpeedSetAsync(TargetSpeedRpm, CancellationToken.None);
+                if (resendSpeed) await WriteSpeedSetAsync(TargetSpeedRpm, CancellationToken.None);
                 await WriteControlWordAsync(CancellationToken.None);
                 if (Config.Drive.LegacyDirectionRegister > 0)
                 {
@@ -825,7 +911,9 @@ namespace Testbench.ViewModels
                 }
             }
 
-            Status(direction == 1 ? "正转运行。" : "反转运行。", OkBrush);
+            Status(direction == 1
+                ? $"正转运行：{TargetSpeedKmh:F1} km/h（{TargetSpeedRpm:F0} rpm）。"
+                : $"反转运行：{TargetSpeedKmh:F1} km/h（{TargetSpeedRpm:F0} rpm）。", OkBrush);
         }
 
         private async Task StopAsync()
@@ -833,6 +921,9 @@ namespace Testbench.ViewModels
             _direction = 0;
             IsEnabled = false;
             IsOverSpeed = false;
+            _speedOverrideActive = false;
+            _switchingDirection = false;
+            OnPropertyChanged(nameof(DirectionText));
 
             if (!Simulation && IsConnected)
             {
@@ -951,7 +1042,8 @@ namespace Testbench.ViewModels
                 Config.Drive.SpeedSetIs32Bit, Config.Drive.SpeedSetUnitRpm, ct);
         }
 
-        private Task<bool> WriteSpeedCommandAsync(CancellationToken ct) => WriteSpeedSetAsync(TargetSpeedRpm, ct);
+        private Task<bool> WriteSpeedCommandAsync(CancellationToken ct) =>
+            WriteSpeedSetAsync(_speedOverrideActive ? 0 : TargetSpeedRpm, ct);
 
         private async Task<bool> WriteTorqueCommandAsync(CancellationToken ct, bool forceZero = false)
         {
@@ -1035,7 +1127,7 @@ namespace Testbench.ViewModels
 
                 if (Mode == RunMode.Towing)
                 {
-                    targetRpm = IsEnabled ? TargetSpeedRpm : 0;
+                    targetRpm = IsEnabled ? (_speedOverrideActive ? 0 : (_direction == 2 ? -TargetSpeedRpm : TargetSpeedRpm)) : 0;
                     targetTorquePercent = IsEnabled
                         ? 6 + 4 * Math.Sin(_simPhase) + _random.NextDouble() * 1.5
                         : 0;

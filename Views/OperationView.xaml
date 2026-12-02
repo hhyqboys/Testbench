@@ -721,6 +721,15 @@
                                     Foreground="#B54708"
                                     Text="超速保护已动作" />
                             </Border>
+                            <Border
+                                Padding="10,6"
+                                Background="#EEF4FF"
+                                CornerRadius="8">
+                                <TextBlock
+                                    FontSize="12"
+                                    Foreground="#1E54C2"
+                                    Text="{Binding DirectionText, StringFormat=当前：{0}}" />
+                            </Border>
                             <TextBlock
                                 Margin="10,0,0,0"
                                 VerticalAlignment="Center"

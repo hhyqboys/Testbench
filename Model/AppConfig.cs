@@ -107,6 +107,8 @@ namespace Testbench.Model
             if (Motor.RatedPowerKw <= 0) Motor.RatedPowerKw = 1.0;
             if (Motor.RatedTorqueNm < 0) Motor.RatedTorqueNm = 0;
             if (Safety.MaxSpeedKmh <= 0) Safety.MaxSpeedKmh = 120;
+            if (Safety.DirectionSwitchSpeedRpm <= 0) Safety.DirectionSwitchSpeedRpm = 5;
+            if (Safety.DirectionSwitchTimeoutMs < 1000) Safety.DirectionSwitchTimeoutMs = 15000;
         }
     }
 
@@ -224,6 +226,11 @@ namespace Testbench.Model
         public int DragTorqueSign { get; set; } = -1;
         /// <summary>被测转速低于该值时按正向施加阻力矩，避免零点抖动。</summary>
         public double DragZeroSpeedRpm { get; set; } = 1.0;
+
+        /// <summary>换向前判定“已停转”的转速阈值，实测转速低于该值才允许切换方向。</summary>
+        public double DirectionSwitchSpeedRpm { get; set; } = 5.0;
+        /// <summary>换向减速的最长等待时间，超时则放弃本次切换。</summary>
+        public int DirectionSwitchTimeoutMs { get; set; } = 15000;
     }
 
     public class UiConfig

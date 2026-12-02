@@ -75,6 +75,38 @@ dotnet build Testbench.sln -c Release
 - 被测转速接近 0 时（默认 < 1 rpm）按正向施加，避免零点附近抖动；
 - 每周期都重写转矩给定与控制字，兼作通讯心跳。
 
+### 4.3 正反转切换（零速互锁）
+
+运行中点击"反转"（或"正转"）时，不再需要先手动点"停止"：
+
+1. 先把速度给定写 0，电机按驱动器减速斜率停车；
+2. 每 120 ms 读取一次实测转速，等到 **|实测转速| ≤ 换向转速阈值**（默认 5 rpm）；
+3. 确认停转后再写方向位 / 方向寄存器，并恢复目标速度；
+4. 若在 `DirectionSwitchTimeoutMs`（默认 15 s）内没降到阈值，放弃本次换向、保持原方向并提示，不会带着转速硬切。
+
+减速过程中状态栏显示"换向准备：减速中 xxx rpm → 0…"，操作按钮条右侧显示当前转向（待机 / 使能 / 正转 / 反转）。换向期间控制循环暂停速度下发，避免和减速指令互相覆盖。
+
+### 4.4 转速从哪里读（依据）
+
+转速**不是**用速度设定值估算的，而是每 200 ms 从驱动器读回来的实测值：
+
+- IS650P 手册（`doc/IS650P系列伺服用户手册.pdf`）：
+  - `H0B.00` 实际电机转速，单位 **rpm**
+  - `H0B.01` 速度指令，单位 rpm
+  - `H0B.02` 内部转矩指令（相对于额定转矩），单位 **%**
+  - `H0B.55` 实际电机转速（0.1 rpm 分辨率）
+- SV630P 手册（`doc/` 目录）确认通信地址映射规则：`Hxx.yy → 0x{xx}{yy}`，所以 `H0B.00 → 0x0B00`。
+
+实现位置在 `ViewModels/OperationViewModel.cs` 的 `PollOnceAsync`：
+
+```csharp
+regs = await _serial.ReadHoldingRegistersAsync(0x0B00, 3, ct);   // 一次读 0B00/0B01/0B02
+double rpm     = ReadSigned(regs, index: 0) * SpeedFeedbackScale;   // 0B00，1 rpm/计数
+double torque% = ReadSigned(regs, index: 2) * TorqueFeedbackScale;  // 0B02，0.1%/计数
+```
+
+`ReadSigned` 按 16 位有符号数解析（反转时返回负值），线速度、转矩 N·m 与功率都由这两个量换算得到。地址和系数在"高级 · 寄存器映射"里可改，界面上能直接看到当前用的起始地址 `0x0B00`、转速下标 0、转矩下标 2。
+
 ## 5. 换算关系
 
 线速度与转速（滚筒直径 \(D\)，单位 mm）：
@@ -143,7 +175,8 @@ P_{\text{kW}} = \frac{T_{\text{N·m}} \cdot n_{\text{rpm}} \cdot 2\pi}{60 \times
     "TorqueSetRegister": 12561,         // 0x3111
     "PollIntervalMs": 200, "TimeoutMs": 150, "Retries": 2
   },
-  "Safety":  { "MaxSpeedKmh": 120.0, "DragTorqueSign": -1, "DragZeroSpeedRpm": 1.0 },
+  "Safety":  { "MaxSpeedKmh": 120.0, "DragTorqueSign": -1, "DragZeroSpeedRpm": 1.0,
+               "DirectionSwitchSpeedRpm": 5.0, "DirectionSwitchTimeoutMs": 15000 },
   "Ui":      { "ControlFramesOnly": true, "Simulation": false }
 }
 ```
@@ -159,6 +192,7 @@ P_{\text{kW}} = \frac{T_{\text{N·m}} \cdot n_{\text{rpm}} \cdot 2\pi}{60 \times
 5. 被拖行模式：先给 1~2 N·m 小阻力矩，确认电机输出方向与车轮拖动方向相反；再逐步加大。
 6. 若转矩显示恒为 0 或数值明显偏大，检查 `TorqueFeedbackIndex / TorqueFeedbackScale`（默认按 H0B.02，0.1% 分辨率）。
 7. 超速保护默认 120 km/h，台架限速更低时改 `Safety.MaxSpeedKmh`。
+8. 换向不需要先按"停止"：运行中点"反转"会自动减速到 0 再换向。若现场停车太慢导致换向超时，先确认驱动器减速时间参数（速度给定写 0 后的实际减速斜坡），必要时把 `Safety.DirectionSwitchTimeoutMs` 调大；若低速抖动导致迟迟判不到停转，把 `DirectionSwitchSpeedRpm` 适当调大（如 10）。
 
 ## 9. 项目结构
 
