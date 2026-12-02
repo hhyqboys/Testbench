@@ -1,0 +1,26 @@
+﻿<Application
+    x:Class="Testbench.App"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:icon="http://metro.mahapps.com/winfx/xaml/iconpacks"
+    xmlns:local="clr-namespace:Testbench">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <!--  MahApps.Metro 3.x 最新写法（只需这三行！）  -->
+                <ResourceDictionary Source="pack://application:,,,/MahApps.Metro;component/Styles/Controls.xaml" />
+                <ResourceDictionary Source="pack://application:,,,/MahApps.Metro;component/Styles/Themes/Light.blue.xaml" />
+
+                <ResourceDictionary Source="/Theme/Button.xaml" />
+                <ResourceDictionary Source="/Theme/ComboBox.xaml" />
+                <ResourceDictionary Source="/Theme/GroupBox.xaml" />
+                <ResourceDictionary Source="/Theme/TextBlock.xaml" />
+                <ResourceDictionary Source="/Theme/TabControl.xaml" />
+                <ResourceDictionary Source="/Theme/MenuItem.xaml" />
+                <ResourceDictionary Source="/Theme/XRadioButton.xaml" />
+
+
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>
