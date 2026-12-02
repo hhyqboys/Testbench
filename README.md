@@ -161,6 +161,7 @@ P_{\text{kW}} = \frac{T_{\text{N·m}} \cdot n_{\text{rpm}} \cdot 2\pi}{60 \times
 {
   "Serial":  { "PortName": "COM3", "Baudrate": 57600, "DataBits": 8, "StopBits": 1 },
   "Roller":  { "DiameterMm": 250.0 },
+  "Work":    { "Mode": "Towing", "TargetSpeedKmh": 30.0, "DragTorqueNm": 2.0 },
   "Motor":   { "RatedPowerKw": 1.0, "RatedSpeedRpm": 3000.0, "RatedTorqueNm": 0.0 },
   "Drive":   {
     "SlaveId": 1,
@@ -182,6 +183,8 @@ P_{\text{kW}} = \frac{T_{\text{N·m}} \cdot n_{\text{rpm}} \cdot 2\pi}{60 \times
 ```
 
 `Ui.Simulation = true` 时进入模拟数据模式，不接设备也能演示界面与曲线。
+
+`Work` 段保存工况：运行模式（`Towing` / `Dragging`）、目标线速度、阻力矩。写入时机为：点"应用设定"、切换运行模式、关闭程序；启动时按该段恢复界面，两个模式的设定值各自独立保留、互不覆盖。滚筒直径、电机额定参数同样随配置保存。
 
 ## 8. 现场调试步骤
 

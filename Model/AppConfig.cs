@@ -26,6 +26,9 @@ namespace Testbench.Model
         public SafetyConfig Safety { get; set; } = new SafetyConfig();
         public UiConfig Ui { get; set; } = new UiConfig();
 
+        /// <summary>工况设定（运行模式 / 目标车速 / 阻力矩），随配置一起持久化。</summary>
+        public WorkConfig Work { get; set; } = new WorkConfig();
+
         [JsonIgnore]
         public static string ConfigDirectory =>
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Testbench");
@@ -37,13 +40,15 @@ namespace Testbench.Model
         {
             PropertyNameCaseInsensitive = true,
             ReadCommentHandling = JsonCommentHandling.Skip,
-            AllowTrailingCommas = true
+            AllowTrailingCommas = true,
+            Converters = { new JsonStringEnumConverter() }
         };
 
         private static readonly JsonSerializerOptions WriteOptions = new JsonSerializerOptions
         {
             WriteIndented = true,
-            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            Converters = { new JsonStringEnumConverter() }
         };
 
         public static AppConfig Load()
@@ -96,6 +101,10 @@ namespace Testbench.Model
             Drive ??= new DriveConfig();
             Safety ??= new SafetyConfig();
             Ui ??= new UiConfig();
+            Work ??= new WorkConfig();
+
+            if (Work.TargetSpeedKmh < 0 || Work.TargetSpeedKmh > 300) Work.TargetSpeedKmh = 30;
+            if (Work.DragTorqueNm < 0 || Work.DragTorqueNm > 300) Work.DragTorqueNm = 2;
 
             if (Roller.DiameterMm < 20 || Roller.DiameterMm > 2000) Roller.DiameterMm = 250;
             if (Serial.Baudrate <= 0) Serial.Baudrate = 57600;
@@ -125,6 +134,21 @@ namespace Testbench.Model
     {
         /// <summary>滚筒直径，单位 mm，默认 250mm。</summary>
         public double DiameterMm { get; set; } = 250.0;
+    }
+
+    /// <summary>
+    /// 工况设定：上次使用的运行模式与设定值，启动时自动恢复。
+    /// </summary>
+    public class WorkConfig
+    {
+        /// <summary>运行模式：Towing 拖行 / Dragging 被拖行。</summary>
+        public RunMode Mode { get; set; } = RunMode.Towing;
+
+        /// <summary>拖行模式的目标线速度，单位 km/h。</summary>
+        public double TargetSpeedKmh { get; set; } = 30.0;
+
+        /// <summary>被拖行模式的阻力矩，单位 N·m。</summary>
+        public double DragTorqueNm { get; set; } = 2.0;
     }
 
     public class MotorConfig

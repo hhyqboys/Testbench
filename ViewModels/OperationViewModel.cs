@@ -137,6 +137,10 @@ namespace Testbench.ViewModels
                     OnPropertyChanged(nameof(DragPanelVisibility));
                     OnPropertyChanged(nameof(SpeedPanelVisibility));
                     OnPropertyChanged(nameof(IsTowingMode));
+                    OnPropertyChanged(nameof(SetpointsHint));
+
+                    Config.Work.Mode = value;
+                    SaveConfig();
 
                     if (IsEnabled && IsConnected && !Simulation)
                     {
@@ -167,6 +171,11 @@ namespace Testbench.ViewModels
 
         public bool IsTowingMode => Mode == RunMode.Towing;
 
+        /// <summary>工况设定卡片的说明文字，随模式切换。</summary>
+        public string SetpointsHint => Mode == RunMode.Towing
+            ? "按线速度设定，无需换算转速"
+            : "按阻力矩设定，转速由车轮决定";
+
         /// <summary>状态栏显示当前转向，便于确认换向结果。</summary>
         public string DirectionText => !IsEnabled
             ? "待机"
@@ -181,6 +190,7 @@ namespace Testbench.ViewModels
             {
                 if (SetField(ref _targetSpeedKmh, Math.Round(Math.Max(0, value), 1)))
                 {
+                    Config.Work.TargetSpeedKmh = _targetSpeedKmh;
                     OnPropertyChanged(nameof(TargetSpeedRpm));
                 }
             }
@@ -213,8 +223,9 @@ namespace Testbench.ViewModels
             {
                 if (SetField(ref _dragTorqueNm, Math.Round(value, 2)))
                 {
+                    Config.Work.DragTorqueNm = _dragTorqueNm;
                     OnPropertyChanged(nameof(DragTorquePercent));
-            OnPropertyChanged(nameof(EffectiveRatedTorqueNm));
+                    OnPropertyChanged(nameof(EffectiveRatedTorqueNm));
                 }
             }
         }
@@ -457,6 +468,9 @@ namespace Testbench.ViewModels
             Config = AppConfig.Load();
 
             _rollerDiameterMm = Config.Roller.DiameterMm;
+            _mode = Config.Work.Mode;
+            _targetSpeedKmh = Config.Work.TargetSpeedKmh;
+            _dragTorqueNm = Config.Work.DragTorqueNm;
             _ratedPowerKw = Config.Motor.RatedPowerKw;
             _ratedSpeedRpm = Config.Motor.RatedSpeedRpm;
             _ratedTorqueNm = Config.Motor.RatedTorqueNm;
@@ -1241,6 +1255,9 @@ namespace Testbench.ViewModels
 
         private void SaveConfig()
         {
+            Config.Work.Mode = Mode;
+            Config.Work.TargetSpeedKmh = TargetSpeedKmh;
+            Config.Work.DragTorqueNm = DragTorqueNm;
             Config.Roller.DiameterMm = RollerDiameterMm;
             Config.Ui.ControlFramesOnly = ControlFramesOnly;
             Config.Ui.Simulation = Simulation;
@@ -1251,6 +1268,7 @@ namespace Testbench.ViewModels
         {
             try
             {
+                SaveConfig();
                 StopLoops();
                 if (IsEnabled) WriteControlWordAsync(CancellationToken.None).Wait(300);
             }

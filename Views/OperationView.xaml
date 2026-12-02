@@ -209,7 +209,7 @@
                                 <TextBlock
                                     Margin="8,2,0,0"
                                     Style="{StaticResource XCaption}"
-                                    Text="按线速度设定，无需换算转速" />
+                                    Text="{Binding SetpointsHint}" />
                             </DockPanel>
 
                             <!--  线速度  -->
