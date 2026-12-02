@@ -481,6 +481,8 @@ namespace Testbench.ViewModels
         public ICommand StopCommand { get; }
         public ICommand ApplyCommand { get; }
         public ICommand SaveConfigCommand { get; }
+        public ICommand ResetWorkCommand { get; }
+        public ICommand ResetMotorCommand { get; }
         public ICommand ClearLogCommand { get; }
         public ICommand FaultResetCommand { get; }
         public ICommand ReadTestCommand { get; }
@@ -515,6 +517,8 @@ namespace Testbench.ViewModels
             StopCommand = new AsyncCommand(async _ => await StopAsync());
             ApplyCommand = new AsyncCommand(async _ => await ApplySetpointsAsync());
             SaveConfigCommand = new SyncCommand(_ => { SaveConfig(); Status("配置已保存到 " + AppConfig.ConfigPath, OkBrush); });
+            ResetWorkCommand = new AsyncCommand(async _ => await ResetWorkDefaultsAsync());
+            ResetMotorCommand = new SyncCommand(_ => ResetMotorDefaults());
             ClearLogCommand = new SyncCommand(_ => MessageList.Clear());
             FaultResetCommand = new AsyncCommand(async _ => await FaultResetAsync());
             ReadTestCommand = new AsyncCommand(async _ => await ReadTestAsync());
@@ -1223,26 +1227,117 @@ namespace Testbench.ViewModels
         }
 
         // ==================== 报文 ====================
-        private void OnFrameSent(byte[] frame) => AddMessage("TX", frame, Brushes.DarkBlue);
+        private static readonly Brush TxBrush = new SolidColorBrush(Color.FromRgb(0x17, 0x59, 0xC9));
+        private static readonly Brush RxBrush = new SolidColorBrush(Color.FromRgb(0x0B, 0x7A, 0x4B));
 
-        private void OnFrameReceived(byte[] frame) => AddMessage("RX", frame, Brushes.DarkGreen);
+        private void OnFrameSent(byte[] frame) => AddMessage("发送", frame, TxBrush);
+
+        private void OnFrameReceived(byte[] frame) => AddMessage("接收", frame, RxBrush);
 
         private void AddMessage(string dir, byte[] data, Brush color)
         {
             if (_pollingTransaction && ControlFramesOnly) return;
 
+            var time = DateTime.Now.ToString("HH:mm:ss.fff");
+            var hex = string.Join(" ", data.Select(b => b.ToString("X2")));
+            var decoded = DecodeFrame(data);
+
             RunOnUi(() =>
             {
+                // 最新的始终插在最顶部，保证一眼看到刚发生的收发
                 MessageList.Insert(0, new MessageItem
                 {
-                    Time = DateTime.Now.ToString("HH:mm:ss.fff"),
+                    Time = time,
                     Dir = dir,
-                    Hex = BitConverter.ToString(data),
-                    DirColor = color
+                    Hex = hex,
+                    Decoded = decoded,
+                    DirColor = color,
+                    DirBackground = color
                 });
 
                 while (MessageList.Count > 400) MessageList.RemoveAt(MessageList.Count - 1);
             });
+        }
+
+        /// <summary>按 Modbus-RTU 功能码给出一句可读说明，便于现场对照地址表。</summary>
+        private static string DecodeFrame(byte[] d)
+        {
+            if (d.Length < 2) return "长度不足";
+
+            int fc = d[1];
+
+            if ((fc & 0x80) != 0)
+            {
+                int code = d.Length > 2 ? d[2] : 0;
+                string desc = code switch
+                {
+                    0x01 => "非法功能码",
+                    0x02 => "非法数据地址",
+                    0x03 => "非法数据值",
+                    0x04 => "从站故障",
+                    _ => "未知异常"
+                };
+                return $"异常响应 0x{code:X2}（{desc}）";
+            }
+
+            switch (fc)
+            {
+                case 0x01:
+                case 0x02:
+                    if (d.Length == 8)
+                    {
+                        int addr = (d[2] << 8) | d[3];
+                        int cnt = (d[4] << 8) | d[5];
+                        return $"读{(fc == 0x01 ? "线圈" : "离散输入")} 0x{addr:X4} × {cnt}";
+                    }
+                    return d.Length >= 3 ? $"返回 {d[2]} 字节" : "";
+
+                case 0x03:
+                case 0x04:
+                    if (d.Length == 8)
+                    {
+                        int addr = (d[2] << 8) | d[3];
+                        int cnt = (d[4] << 8) | d[5];
+                        return $"读{(fc == 0x03 ? "保持" : "输入")}寄存器 0x{addr:X4} × {cnt}";
+                    }
+                    if (d.Length >= 3)
+                    {
+                        int bytes = d[2];
+                        return bytes == 2 && d.Length >= 5
+                            ? $"返回 1 个寄存器 = 0x{((d[3] << 8) | d[4]):X4}（{(short)((d[3] << 8) | d[4])}）"
+                            : $"返回 {bytes} 字节（{bytes / 2} 个寄存器）";
+                    }
+                    return "";
+
+                case 0x05:
+                    if (d.Length >= 8)
+                    {
+                        int addr = (d[2] << 8) | d[3];
+                        bool on = ((d[4] << 8) | d[5]) == 0xFF00;
+                        return $"写线圈 0x{addr:X4} = {(on ? "ON" : "OFF")}";
+                    }
+                    return "线圈写入回显";
+
+                case 0x06:
+                    if (d.Length >= 6)
+                    {
+                        int addr = (d[2] << 8) | d[3];
+                        int val = (d[4] << 8) | d[5];
+                        return $"写寄存器 0x{addr:X4} = 0x{val:X4}（{val}）";
+                    }
+                    return "";
+
+                case 0x10:
+                    if (d.Length >= 6)
+                    {
+                        int addr = (d[2] << 8) | d[3];
+                        int cnt = (d[4] << 8) | d[5];
+                        return d.Length > 8 ? $"写多寄存器 0x{addr:X4} × {cnt}" : $"写 {cnt} 个寄存器 @ 0x{addr:X4} 回显";
+                    }
+                    return "";
+            }
+
+            return $"功能码 0x{fc:X2}";
         }
 
         // ==================== 其它 ====================
@@ -1274,6 +1369,37 @@ namespace Testbench.ViewModels
             field = value;
             OnPropertyChanged(name);
             return true;
+        }
+
+        // ==================== 恢复默认 ====================
+        private async Task ResetWorkDefaultsAsync()
+        {
+            TargetSpeedKmh = 30;
+            DragTorqueNm = 2;
+            RollerDiameterMm = 250;
+
+            if (IsEnabled)
+            {
+                await ApplySetpointsAsync();
+                Status("工况已恢复默认（30 km/h / 2.0 N·m / Ø250 mm）并下发。", OkBrush);
+            }
+            else
+            {
+                SaveConfig();
+                Status("工况已恢复默认：30.0 km/h、2.0 N·m、Ø250 mm，已写入配置。", OkBrush);
+            }
+        }
+
+        private void ResetMotorDefaults()
+        {
+            MotorModel = MotorConfig.DefaultModel;
+            RatedPowerKw = 10.5;
+            RatedSpeedRpm = 2000;
+            RatedTorqueNm = 50;
+            Config.Motor.RatedCurrentA = 20.8;
+            OnPropertyChanged(nameof(MotorSummary));
+            SaveConfig();
+            Status("电机参数已恢复默认：ISMG1-12D20CD-A334FA / 10.5 kW / 2000 rpm / 50 N·m / 20.8 A。", OkBrush);
         }
 
         private void SaveConfig()

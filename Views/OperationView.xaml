@@ -310,12 +310,31 @@
                                 </StackPanel>
                             </Grid>
 
-                            <Button
-                                Height="38"
-                                Margin="0,14,0,0"
-                                AutomationProperties.AutomationId="BtnApply" AutomationProperties.Name="应用设定" Command="{Binding ApplyCommand}"
-                                Content="应用设定"
-                                Style="{StaticResource XPrimaryButton}" />
+                            <Grid Margin="0,14,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Button
+                                    Height="38"
+                                    AutomationProperties.AutomationId="BtnApply"
+                                    AutomationProperties.Name="应用设定"
+                                    Command="{Binding ApplyCommand}"
+                                    Content="应用设定"
+                                    Style="{StaticResource XPrimaryButton}" />
+                                <Button
+                                    Grid.Column="1"
+                                    Width="74"
+                                    Height="38"
+                                    Margin="8,0,0,0"
+                                    AutomationProperties.AutomationId="BtnResetWork"
+                                    AutomationProperties.Name="恢复默认工况"
+                                    Command="{Binding ResetWorkCommand}"
+                                    Content="默认值"
+                                    FontSize="12"
+                                    Style="{StaticResource XGhostButton}"
+                                    ToolTip="恢复为 30.0 km/h、2.0 N·m、Ø250 mm 并写入配置文件" />
+                            </Grid>
                         </StackPanel>
                     </Border>
 
@@ -331,6 +350,20 @@
                                     Foreground="{StaticResource Brush.Accent}"
                                     Kind="Cog" />
                                 <TextBlock Style="{StaticResource SectionTitle}" Text="电机参数" />
+                                <Button
+                                    Width="62"
+                                    Height="26"
+                                    Margin="8,0,0,0"
+                                    VerticalAlignment="Center"
+                                    HorizontalAlignment="Right"
+                                    DockPanel.Dock="Right"
+                                    AutomationProperties.AutomationId="BtnResetMotor"
+                                    AutomationProperties.Name="恢复默认电机参数"
+                                    Command="{Binding ResetMotorCommand}"
+                                    Content="默认值"
+                                    FontSize="11.5"
+                                    Style="{StaticResource XGhostButton}"
+                                    ToolTip="按 ISMG1-12D20CD-A334FA 样本恢复：10.5 kW / 2000 rpm / 50 N·m / 20.8 A" />
                             </DockPanel>
 
                             <TextBlock
@@ -753,11 +786,18 @@
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
                         <DockPanel>
                             <TextBlock Style="{StaticResource SectionTitle}" Text="通讯报文" />
+                            <TextBlock
+                                Margin="10,2,0,0"
+                                VerticalAlignment="Center"
+                                FontSize="11"
+                                Foreground="{StaticResource Brush.SubText}"
+                                Text="最新一条在最上方" />
                             <StackPanel
                                 Grid.Column="1"
                                 HorizontalAlignment="Right"
@@ -775,9 +815,34 @@
                             </StackPanel>
                         </DockPanel>
 
+                        <Grid Grid.Row="1" Margin="10,10,10,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="84" />
+                                <ColumnDefinition Width="44" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                FontSize="11"
+                                FontWeight="SemiBold"
+                                Foreground="{StaticResource Brush.SubText}"
+                                Text="时间" />
+                            <TextBlock
+                                Grid.Column="1"
+                                FontSize="11"
+                                FontWeight="SemiBold"
+                                Foreground="{StaticResource Brush.SubText}"
+                                Text="方向" />
+                            <TextBlock
+                                Grid.Column="2"
+                                FontSize="11"
+                                FontWeight="SemiBold"
+                                Foreground="{StaticResource Brush.SubText}"
+                                Text="报文内容" />
+                        </Grid>
+
                         <ListView
-                            Grid.Row="1"
-                            Margin="0,8,0,0"
+                            Grid.Row="2"
+                            Margin="0,0,0,0"
                             Background="Transparent"
                             BorderThickness="0"
                             ItemTemplate="{StaticResource FrameTemplate}"
@@ -788,7 +853,7 @@
                             VirtualizingPanel.VirtualizationMode="Recycling" />
 
                         <TextBlock
-                            Grid.Row="1"
+                            Grid.Row="2"
                             Margin="0,24,0,0"
                             HorizontalAlignment="Center"
                             VerticalAlignment="Top"
@@ -826,9 +891,12 @@
                         VerticalAlignment="Center"
                         Fill="{Binding StatusBrush}" />
                     <TextBlock
+                        MaxWidth="1020"
                         FontSize="12.5"
                         Foreground="{Binding StatusBrush}"
-                        Text="{Binding StatusMessage}" />
+                        Text="{Binding StatusMessage}"
+                        TextTrimming="CharacterEllipsis"
+                        ToolTip="{Binding StatusMessage}" />
                 </StackPanel>
                 <TextBlock
                     HorizontalAlignment="Right"

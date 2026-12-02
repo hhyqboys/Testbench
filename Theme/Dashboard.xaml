@@ -270,29 +270,49 @@
             BorderBrush="{StaticResource Brush.Line}"
             BorderThickness="1"
             CornerRadius="6">
-            <StackPanel>
-                <DockPanel>
-                    <TextBlock
-                        Margin="0,0,8,0"
-                        FontFamily="Consolas"
-                        FontSize="11.5"
-                        Foreground="#98A2B3"
-                        Text="{Binding Time}" />
-                    <TextBlock
-                        FontFamily="Consolas"
-                        FontSize="11.5"
-                        FontWeight="Bold"
-                        Foreground="{Binding DirColor}"
-                        Text="{Binding Dir}" />
-                </DockPanel>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="84" />
+                    <ColumnDefinition Width="44" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
                 <TextBlock
-                    Margin="0,2,0,0"
+                    VerticalAlignment="Top"
                     FontFamily="Consolas"
-                    FontSize="12.5"
-                    Foreground="#344054"
-                    Text="{Binding Hex}"
-                    TextWrapping="Wrap" />
-            </StackPanel>
+                    FontSize="11.5"
+                    Foreground="#98A2B3"
+                    Text="{Binding Time}" />
+
+                <Border
+                    Grid.Column="1"
+                    Height="18"
+                    VerticalAlignment="Top"
+                    Background="{Binding DirBackground}"
+                    CornerRadius="4">
+                    <TextBlock
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        FontSize="11"
+                        Foreground="White"
+                        Text="{Binding Dir}" />
+                </Border>
+
+                <StackPanel Grid.Column="2">
+                    <TextBlock
+                        FontFamily="Consolas"
+                        FontSize="12.5"
+                        Foreground="#344054"
+                        Text="{Binding Hex}"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        Margin="0,2,0,0"
+                        FontSize="11"
+                        Foreground="#667085"
+                        Text="{Binding Decoded}"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </Grid>
         </Border>
     </DataTemplate>
 

@@ -174,8 +174,11 @@ namespace Testbench.Model
 
     public class MotorConfig
     {
+        /// <summary>出厂默认电机型号。</summary>
+        public const string DefaultModel = "ISMG1-12D20CD-A334FA";
+
         /// <summary>电机型号（仅作标识，不影响控制）。</summary>
-        public string Model { get; set; } = "ISMG1-12D20CD-A334FA";
+        public string Model { get; set; } = DefaultModel;
 
         /// <summary>电机额定功率 kW，用于由额定转矩换算机械功率。</summary>
         public double RatedPowerKw { get; set; } = 10.5;
