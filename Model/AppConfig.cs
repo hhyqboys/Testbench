@@ -172,10 +172,19 @@ namespace Testbench.Model
                 {
                     Drive.TorqueSetRegister = 0x0703;
                     Drive.TorqueSetIs32Bit = false;
-                    Drive.TorqueSetUnitPercent = 100.0;
+                    Drive.TorqueSetUnitPercent = 10.0;
                     Drive.TorqueSourceCommValue = 0;
                 }
                 ConfigVersion = 6;
+            }
+
+            // v7：修正转矩给定单位换算。H07.03 单位是 0.1%，1% 对应 10 个计数，
+            //   之前填 100 导致给定被放大 10 倍：界面设 4 N·m（8%）实际下发 80%，
+            //   现场表现为"给定 -0.7 N·m，实测输出 -7.1 N·m 还一路爬"。
+            if (ConfigVersion < 7)
+            {
+                if (Math.Abs(Drive.TorqueSetUnitPercent - 100.0) < 0.01) Drive.TorqueSetUnitPercent = 10.0;
+                ConfigVersion = 7;
             }
 
             if (Work.TargetSpeedKmh < 0 || Work.TargetSpeedKmh > 300) Work.TargetSpeedKmh = 30;
@@ -200,6 +209,13 @@ namespace Testbench.Model
             if (Safety.DragDirectionHoldMs < 100) Safety.DragDirectionHoldMs = 1000;
             if (Drive.FlycarShieldRegister <= 0) Drive.FlycarShieldRegister = 0x0A0C;
             if (Drive.FaultCodeRegister <= 0) Drive.FaultCodeRegister = 0x0B22;
+            if (Safety.BusVoltageRegister <= 0) Safety.BusVoltageRegister = 0x0B1A;
+            if (Safety.BusVoltageScale <= 0) Safety.BusVoltageScale = 0.1;
+            if (Safety.BusOverVoltageVolt < 600) Safety.BusOverVoltageVolt = 700;
+            if (Safety.BusVoltagePollEvery < 1) Safety.BusVoltagePollEvery = 3;
+            if (Safety.SpeedSurgeRpmPerSec < 200) Safety.SpeedSurgeRpmPerSec = 1500;
+            if (Safety.SpeedSurgeWindowMs < 100) Safety.SpeedSurgeWindowMs = 400;
+            if (Safety.EmergencySpeedKmh < 20) Safety.EmergencySpeedKmh = 90;
         }
     }
 
@@ -321,8 +337,8 @@ namespace Testbench.Model
         /// <summary>H07.03 转矩指令键盘（数字）设定值（16 位有符号，0.1%，±3000）。</summary>
         public int TorqueSetRegister { get; set; } = 0x0703;
         public bool TorqueSetIs32Bit { get; set; } = false;
-        /// <summary>每个计数对应的百分比（0.1% 分辨率时填 100）。</summary>
-        public double TorqueSetUnitPercent { get; set; } = 100.0;
+        /// <summary>每个单位（1%）对应的计数。H07.03 为 0.1% 分辨率，故填 10。</summary>
+        public double TorqueSetUnitPercent { get; set; } = 10.0;
         /// <summary>32 位参数低字是否在前（H0C.28=1 时低字在前）。</summary>
         public bool LowWordFirst { get; set; } = true;
 
@@ -381,6 +397,31 @@ namespace Testbench.Model
         public double DragDirectionMinRpm { get; set; } = 50.0;
         /// <summary>阻力矩方向翻转的持续确认时间，单位 ms。</summary>
         public int DragDirectionHoldMs { get; set; } = 1000;
+
+        // ---------- 母线过压保护（被拖行 / 回馈工况必看） ----------
+        /// <summary>母线电压监视寄存器 H0b.26，单位 0.1 V。</summary>
+        public int BusVoltageRegister { get; set; } = 0x0B1A;
+        /// <summary>母线电压系数：寄存器值 × 该系数 = V。</summary>
+        public double BusVoltageScale { get; set; } = 0.1;
+        /// <summary>母线过压预警阈值（V）。超过即把转矩给定压到 0，避免撞上 Er.400（760 V 跳闸）。</summary>
+        public double BusOverVoltageVolt { get; set; } = 700.0;
+        /// <summary>每隔多少次轮询读一次母线电压（降低串口占用）。</summary>
+        public int BusVoltagePollEvery { get; set; } = 3;
+
+        // ---------- 转速突变保护（被拖行时负载突然消失 → 滚筒飞转） ----------
+        /// <summary>
+        /// 转速上升速率阈值，单位 rpm/s。被拖行模式下滚筒带着电机飞转，
+        /// 外部负载突然脱开时转速会直线上升，超过该速率即判定为失控。
+        /// 按 250 mm 滚筒、正常拖行加速约 300~600 rpm/s 估算，留两倍余量。
+        /// </summary>
+        public double SpeedSurgeRpmPerSec { get; set; } = 1500.0;
+        /// <summary>判定转速突变所用的观察窗口，单位 ms。窗口越短响应越快，但易受采样噪声影响。</summary>
+        public int SpeedSurgeWindowMs { get; set; } = 400;
+        /// <summary>
+        /// 紧急速度上限（km/h）。低于常规超速阈值，作为突变检测失灵时的兜底，
+        /// 超过即立即切断转矩并撤销使能。默认 90（电机限速 2546 rpm ≈ 120 km/h 的 75%）。
+        /// </summary>
+        public double EmergencySpeedKmh { get; set; } = 90.0;
 
         /// <summary>换向前判定“已停转”的转速阈值，实测转速低于该值才允许切换方向。</summary>
         public double DirectionSwitchSpeedRpm { get; set; } = 5.0;

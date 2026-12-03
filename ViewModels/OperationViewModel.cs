@@ -242,6 +242,15 @@ namespace Testbench.ViewModels
         /// <summary>方向翻转的待确认起始时刻（TickCount64），0 表示当前没有待确认的翻转。</summary>
         private long _torqueSignPendingTick;
 
+        // ---------- 母线过压保护 ----------
+        /// <summary>母线过压标志：为 true 时转矩给定强制归零，留出余量防止撞 Er.400（760 V 跳闸）。</summary>
+        private volatile bool _busOverVoltage;
+        private int _busPollCounter;
+        private double _busVoltageVolts;
+
+        /// <summary>最近一次读到的母线电压（V）。</summary>
+        public string BusVoltageText => _busVoltageVolts > 1 ? $"{_busVoltageVolts:F0} V" : "—";
+
         private double _torqueRampStepNm = 0.5;
 
         /// <summary>每个阶梯周期的步进量（N·m）；0 表示不做阶梯，直接阶跃到目标。</summary>
@@ -782,6 +791,44 @@ namespace Testbench.ViewModels
                                    * drive.TorqueFeedbackScale;
 
             ApplyReadings(rpm, torquePercent);
+
+            // 母线电压：每 N 次轮询读一次，单独一次读，失败不计入通讯成功率。
+            int every = Math.Max(1, Config.Safety.BusVoltagePollEvery);
+            if (++_busPollCounter >= every)
+            {
+                _busPollCounter = 0;
+                var bus = await _serial.ReadHoldingRegistersAsync((ushort)Config.Safety.BusVoltageRegister, 1, ct);
+                if (bus != null && bus.Length > 0)
+                {
+                    _busVoltageVolts = bus[0] * Config.Safety.BusVoltageScale;
+                    OnPropertyChanged(nameof(BusVoltageText));
+                    CheckBusVoltage();
+                }
+            }
+        }
+
+        /// <summary>
+        /// 母线过压保护：被拖行（回馈）工况下，电机把能量倒灌回母线，电压顶到 760 V 就报 Er.400。
+        /// 这里在 700 V 先把转矩给定压到 0，等电压回落再恢复，让现场先能跑而不是直接跳闸。
+        /// </summary>
+        private void CheckBusVoltage()
+        {
+            double limit = Config.Safety.BusOverVoltageVolt;
+            bool over = _busVoltageVolts >= limit;
+
+            if (over && !_busOverVoltage)
+            {
+                _busOverVoltage = true;
+                Log.Warning("母线过压保护动作：{V:F0} V ≥ 阈值 {L:F0} V，转矩给定压到 0（检查制动电阻与回馈能量）",
+                    _busVoltageVolts, limit);
+                Status($"母线过压：{_busVoltageVolts:F0} V，已把转矩给定压到 0（制动电阻不足，见 Er.400）", WarnBrush);
+            }
+            else if (!over && _busOverVoltage && _busVoltageVolts < limit - 20)
+            {
+                _busOverVoltage = false;
+                Log.Information("母线电压回落至 {V:F0} V，恢复转矩出力", _busVoltageVolts);
+                Status($"母线电压回落至 {_busVoltageVolts:F0} V，恢复出力。", InfoBrush);
+            }
         }
 
         /// <summary>从寄存器块中取出有符号量（16 位或 32 位）。</summary>
@@ -827,19 +874,68 @@ namespace Testbench.ViewModels
             });
         }
 
+        private double _surgeRefRpm;
+        private long _surgeRefTick;
+
         private void CheckSafety(double rpm)
         {
-            if (!IsEnabled || Mode != RunMode.Dragging) return;
+            if (!IsEnabled || Mode != RunMode.Dragging)
+            {
+                _surgeRefTick = 0;
+                return;
+            }
 
+            // 1) 转速突变：被拖行时外部负载突然脱开，滚筒会带着电机直线飞转。
+            //    用固定观察窗口比较 |rpm| 的上涨量，超过设定速率即在 1 秒内切断转矩输出。
+            long now = Environment.TickCount64;
+            int windowMs = Math.Max(100, Config.Safety.SpeedSurgeWindowMs);
+            if (_surgeRefTick == 0)
+            {
+                _surgeRefRpm = rpm;
+                _surgeRefTick = now;
+            }
+            else if (now - _surgeRefTick >= windowMs)
+            {
+                double dtSec = (now - _surgeRefTick) / 1000.0;
+                double rise = Math.Abs(rpm) - Math.Abs(_surgeRefRpm);
+                double rate = rise / dtSec;
+
+                if (rate > Config.Safety.SpeedSurgeRpmPerSec)
+                {
+                    Trip($"转速突变保护：{Math.Abs(_surgeRefRpm):F0} → {Math.Abs(rpm):F0} rpm（{rate:F0} rpm/s，阈值 {Config.Safety.SpeedSurgeRpmPerSec:F0}），已切断转矩输出");
+                    return;
+                }
+
+                _surgeRefRpm = rpm;
+                _surgeRefTick = now;
+            }
+
+            // 2) 紧急速度上限：突变检测失灵时的兜底
+            double emergency = Config.Safety.EmergencySpeedKmh;
+            if (Math.Abs(ActualSpeedKmh) >= emergency)
+            {
+                Trip($"紧急速度保护：{ActualSpeedKmh:F1} km/h 达到上限 {emergency:F0} km/h，已切断转矩输出");
+                return;
+            }
+
+            // 3) 常规超速
             double limit = Config.Safety.MaxSpeedKmh;
-            if (Math.Abs(ActualSpeedKmh) <= limit) return;
+            if (Math.Abs(ActualSpeedKmh) > limit)
+            {
+                Trip($"超速保护动作：实测 {ActualSpeedKmh:F1} km/h 超过 {limit:F0} km/h，已撤销使能");
+            }
+        }
 
+        /// <summary>安全联锁跳闸：切转矩、撤使能、锁存提示。</summary>
+        private void Trip(string message)
+        {
             IsOverSpeed = true;
             _tripped = true;
             IsEnabled = false;
+            _surgeRefTick = 0;
 
-            Log.Warning("超速保护动作：实测 {Kmh:F1} km/h 超过阈值 {Limit:F0} km/h，已撤销使能", ActualSpeedKmh, limit);
-            Status($"超速保护动作：实测 {ActualSpeedKmh:F1} km/h 超过 {limit:F0} km/h，已撤销使能。", ErrorBrush);
+            Log.Warning("{Message}", message);
+            Status(message, ErrorBrush);
             _ = EmergencyStopAsync();
         }
 
@@ -879,6 +975,8 @@ namespace Testbench.ViewModels
 
             _tripped = false;
             IsOverSpeed = false;
+            _busOverVoltage = false;
+            _surgeRefTick = 0;
 
             if (Mode == RunMode.Dragging)
             {
@@ -1329,6 +1427,16 @@ namespace Testbench.ViewModels
             {
                 if (!enabled)
                 {
+                    if (Math.Abs(_torqueCmdPercent) > 0.0001)
+                    {
+                        _torqueCmdPercent = 0;
+                        changed = true;
+                    }
+                    _lastTorqueStepTick = 0;
+                }
+                else if (_busOverVoltage)
+                {
+                    // 母线过压：转矩给定立即回 0，等 CheckBusVoltage 判定回落后再重新爬坡
                     if (Math.Abs(_torqueCmdPercent) > 0.0001)
                     {
                         _torqueCmdPercent = 0;
