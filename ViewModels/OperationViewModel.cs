@@ -237,6 +237,11 @@ namespace Testbench.ViewModels
         private double _torqueCmdPercent;
         private long _lastTorqueStepTick;
 
+        /// <summary>已锁定的阻力矩方向（+1/-1），0 表示尚未锁定。锁定后不会随瞬时转速抖动翻转。</summary>
+        private int _torqueSignLocked;
+        /// <summary>方向翻转的待确认起始时刻（TickCount64），0 表示当前没有待确认的翻转。</summary>
+        private long _torqueSignPendingTick;
+
         private double _torqueRampStepNm = 0.5;
 
         /// <summary>每个阶梯周期的步进量（N·m）；0 表示不做阶梯，直接阶跃到目标。</summary>
@@ -1131,8 +1136,33 @@ namespace Testbench.ViewModels
             if (Simulation) { Status("模拟模式：故障已复位。", OkBrush); return; }
             if (!IsConnected) { Status("未连接设备。", WarnBrush); return; }
 
+            // 驱动器要求故障复位前先关断伺服使能，否则写 H0D.01 不生效（面板 Er 码会一直挂着）。
+            // 这里无条件先写 0：程序内部 IsEnabled 可能已是 false（上次使能失败自动回退），
+            // 但驱动器侧的 VDI 使能位仍为 1，此时复位会被拒绝。
+            IsEnabled = false;
+            await WriteControlWordAsync(CancellationToken.None);
+            await WriteTorqueCommandAsync(CancellationToken.None, forceZero: true);
+            await WriteSpeedSetAsync(0, CancellationToken.None);
+            Log.Information("清除故障：已撤销使能并清零给定，等待 400 ms 后复位");
+            await Task.Delay(400);
+
             bool ok = await WriteRegisterAsync(Config.Drive.FaultResetRegister, 1, CancellationToken.None);
-            Status(ok ? "已下发故障复位。" : $"故障复位失败：{_serial.LastError}", ok ? OkBrush : ErrorBrush);
+            if (!ok)
+            {
+                Status($"故障复位失败：{_serial.LastError}", ErrorBrush);
+                return;
+            }
+
+            await Task.Delay(300);
+            var code = await _serial.ReadHoldingRegistersAsync((ushort)Config.Drive.FaultCodeRegister, 1);
+            if (code != null && code.Length > 0 && code[0] != 0)
+            {
+                Log.Warning("清除故障后 H0b.34 仍为 0x{Code:X4}（{CodeDec}）", code[0], code[0]);
+                Status($"已下发复位，但 H0b.34 仍为 {code[0]}（0x{code[0]:X4}），故障未清除：请给驱动器断电重启后再试。", ErrorBrush);
+                return;
+            }
+
+            Status("已下发故障复位，H0b.34=0，故障已清除。", OkBrush);
         }
 
         private async Task ReadTestAsync()
@@ -1162,6 +1192,16 @@ namespace Testbench.ViewModels
         {
             try
             {
+                // 故障锁存时驱动器拒绝励磁，H0b.01/H0b.02 会一直是 0。
+                // 若这里不先查 H0b.34，就会把现场引到 S-ON / H0C.09 上，白折腾一圈。
+                var fault = await _serial.ReadHoldingRegistersAsync((ushort)Config.Drive.FaultCodeRegister, 1);
+                if (fault != null && fault.Length > 0 && fault[0] != 0)
+                {
+                    Log.Warning("使能自检：驱动器有故障 H0b.34=0x{Code:X4}（{CodeDec}）", fault[0], fault[0]);
+                    return $"驱动器存在故障 H0b.34={fault[0]}（0x{fault[0]:X4}），面板上会显示对应的 Er 码；"
+                           + "请先点『清除故障』（复位会自动先撤销使能），清掉后再使能。";
+                }
+
                 if (vdiMode)
                 {
                     var vdi = await _serial.ReadHoldingRegistersAsync((ushort)Config.Drive.VdiEnableParamRegister, 1);
@@ -1233,6 +1273,51 @@ namespace Testbench.ViewModels
         }
 
         /// <summary>
+        /// 解析阻力矩方向：默认与滚筒转向相反；一旦锁定，只有实测转速持续超过
+        /// DragDirectionHoldMs 且绝对值大于 DragDirectionMinRpm 才允许翻转。
+        /// 这样滚筒在 0 附近抖动时给定符号不会来回跳，避免转矩自激振荡。
+        /// </summary>
+        private int ResolveTorqueSign()
+        {
+            int signDefault = Config.Safety.DragTorqueSign >= 0 ? 1 : -1;
+            if (_torqueSignLocked == 0) _torqueSignLocked = signDefault;
+
+            double rpm = ActualSpeedRpm;
+            double minRpm = Math.Max(1.0, Config.Safety.DragDirectionMinRpm);
+
+            if (Math.Abs(rpm) < minRpm)
+            {
+                // 转速落在死区：撤销待确认的翻转，保持锁定方向
+                _torqueSignPendingTick = 0;
+                return _torqueSignLocked;
+            }
+
+            int desired = Math.Sign(rpm) * signDefault;
+            if (desired == _torqueSignLocked)
+            {
+                _torqueSignPendingTick = 0;
+                return _torqueSignLocked;
+            }
+
+            long now = Environment.TickCount64;
+            if (_torqueSignPendingTick == 0)
+            {
+                _torqueSignPendingTick = now;
+                return _torqueSignLocked;
+            }
+
+            if (now - _torqueSignPendingTick >= Config.Safety.DragDirectionHoldMs)
+            {
+                _torqueSignLocked = desired;
+                _torqueSignPendingTick = 0;
+                Log.Information("阻力矩方向锁定切换：滚筒 {Dir} {Rpm:F0} rpm，阻力矩符号 {Sign}",
+                    rpm >= 0 ? "正转" : "反转", rpm, desired);
+            }
+
+            return _torqueSignLocked;
+        }
+
+        /// <summary>
         /// 阻力矩阶梯：每个周期把实际下发值朝目标转矩挪一个步长。
         /// 目标方向随滚筒实际转向自动取反；enabled=false 时归零，下次使能从 0 开始爬坡。
         /// </summary>
@@ -1254,9 +1339,7 @@ namespace Testbench.ViewModels
                 else
                 {
                     double magnitude = Math.Abs(DragTorquePercent);
-                    double sign = Math.Abs(ActualSpeedRpm) < Config.Safety.DragZeroSpeedRpm
-                        ? Config.Safety.DragTorqueSign
-                        : Math.Sign(ActualSpeedRpm) * Config.Safety.DragTorqueSign;
+                    int sign = ResolveTorqueSign();
                     double target = Math.Clamp(magnitude * sign, -300.0, 300.0);
 
                     if (_torqueRampStepNm <= 0.001)
@@ -1334,6 +1417,8 @@ namespace Testbench.ViewModels
             {
                 _torqueCmdPercent = 0;
                 _lastTorqueStepTick = 0;
+                _torqueSignLocked = 0;
+                _torqueSignPendingTick = 0;
             }
             OnPropertyChanged(nameof(TorqueCommandPercent));
             OnPropertyChanged(nameof(TorqueCommandNm));
@@ -1404,6 +1489,24 @@ namespace Testbench.ViewModels
             ushort limit = (ushort)Math.Clamp((int)Math.Round(Math.Abs(limitRpm)), 0, 6000);
             await WriteRegisterAsync(Config.Drive.SpeedLimitPositiveRegister, limit, ct);
             await WriteRegisterAsync(Config.Drive.SpeedLimitNegativeRegister, limit, ct);
+
+            // 被拖行工况下转矩方向与转速方向天然相反，飞车检测必然误报 Er.234。
+            // IS650P 手册 Er.234 条目 NOTE：被拖、垂直轴工况下请设置 H0A-12=0 屏蔽飞车故障。
+            if (Config.Drive.ShieldFlycarInTorqueMode)
+            {
+                bool shielded = await WriteRegisterAsync(Config.Drive.FlycarShieldRegister,
+                    unchecked((ushort)(short)Config.Drive.FlycarShieldValue), ct);
+                if (shielded)
+                {
+                    Log.Information("转矩模式：已写 H0A-12={Value}（0x{Addr:X4}）屏蔽飞车故障（被拖行工况必需）",
+                        Config.Drive.FlycarShieldValue, Config.Drive.FlycarShieldRegister);
+                }
+                else
+                {
+                    Log.Warning("转矩模式：写 H0A-12 屏蔽飞车失败（0x{Addr:X4}），被拖行时可能报 Er.234",
+                        Config.Drive.FlycarShieldRegister);
+                }
+            }
         }
 
         // ==================== 模拟 ====================

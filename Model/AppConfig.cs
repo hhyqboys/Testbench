@@ -153,6 +153,31 @@ namespace Testbench.Model
                 ConfigVersion = 5;
             }
 
+            // v6：现场驱动器是汇川 IS650PT032IUX-B（中大功率 IS620 体系），不是 SV630P。
+            //   SV630P 的通讯给定地址 0x3109（速度）/0x310B（转矩）在 IS650 上读写均回 0x04（非法地址），
+            //   上位机"下发成功"其实一个字节都没进驱动器，表现为使能后正反转全无反应。
+            //   改用驱动器自身的数字给定参数：
+            //     速度 H06.03（16 位有符号，1 rpm，±6000）+ H06.02 = 0
+            //     转矩 H07.03（16 位有符号，0.1%，±3000）+ H07.02 = 0
+            if (ConfigVersion < 6)
+            {
+                if (Drive.SpeedSetRegister == 0x3109 || Drive.SpeedSetRegister == 0)
+                {
+                    Drive.SpeedSetRegister = 0x0603;
+                    Drive.SpeedSetIs32Bit = false;
+                    Drive.SpeedSetUnitRpm = 1.0;
+                    Drive.SpeedSourceCommValue = 0;
+                }
+                if (Drive.TorqueSetRegister == 0x310B || Drive.TorqueSetRegister == 0)
+                {
+                    Drive.TorqueSetRegister = 0x0703;
+                    Drive.TorqueSetIs32Bit = false;
+                    Drive.TorqueSetUnitPercent = 100.0;
+                    Drive.TorqueSourceCommValue = 0;
+                }
+                ConfigVersion = 6;
+            }
+
             if (Work.TargetSpeedKmh < 0 || Work.TargetSpeedKmh > 300) Work.TargetSpeedKmh = 30;
             if (Work.DragTorqueNm < 0 || Work.DragTorqueNm > 300) Work.DragTorqueNm = 2;
             if (Work.TorqueRampStepNm < 0 || Work.TorqueRampStepNm > 50) Work.TorqueRampStepNm = 0.5;
@@ -171,6 +196,10 @@ namespace Testbench.Model
             if (Safety.MaxSpeedKmh <= 0) Safety.MaxSpeedKmh = 120;
             if (Safety.DirectionSwitchSpeedRpm <= 0) Safety.DirectionSwitchSpeedRpm = 5;
             if (Safety.DirectionSwitchTimeoutMs < 1000) Safety.DirectionSwitchTimeoutMs = 15000;
+            if (Safety.DragDirectionMinRpm <= 0) Safety.DragDirectionMinRpm = 50;
+            if (Safety.DragDirectionHoldMs < 100) Safety.DragDirectionHoldMs = 1000;
+            if (Drive.FlycarShieldRegister <= 0) Drive.FlycarShieldRegister = 0x0A0C;
+            if (Drive.FaultCodeRegister <= 0) Drive.FaultCodeRegister = 0x0B22;
         }
     }
 
@@ -261,14 +290,16 @@ namespace Testbench.Model
         /// <summary>VDI 模式下的通讯给定 VDI 寄存器 H31.00。</summary>
         public int ControlWordRegister { get; set; } = 0x3100;
 
-        // ---------- 速度给定 H31.09 通讯给定速度指令（32 位，0.001 rpm，正负号即方向） ----------
-        public int SpeedSetRegister { get; set; } = 0x3109;
-        public bool SpeedSetIs32Bit { get; set; } = true;
+        // ---------- 速度给定 H06.03 速度指令键盘（数字）设定值（16 位有符号，1 rpm，正负号即方向） ----------
+        // 现场为汇川 IS650PT032IUX-B：SV630P 的 0x3109 通讯给定在 IS650 上回 0x04（非法地址），
+        // 实测 H06.03 可用且立即生效。
+        public int SpeedSetRegister { get; set; } = 0x0603;
+        public bool SpeedSetIs32Bit { get; set; } = false;
         /// <summary>每个计数对应的转速 rpm。</summary>
-        public double SpeedSetUnitRpm { get; set; } = 0.001;
-        /// <summary>速度指令选择 H06.02，需要写 4（通讯给定）。</summary>
+        public double SpeedSetUnitRpm { get; set; } = 1.0;
+        /// <summary>速度指令选择 H06.02，0=主速度指令 A 来源（即 H06.03 数字给定）。</summary>
         public int SpeedSourceRegister { get; set; } = 0x0602;
-        public int SpeedSourceCommValue { get; set; } = 4;
+        public int SpeedSourceCommValue { get; set; } = 0;
 
         // ---------- 实时反馈 ----------
         /// <summary>反馈寄存器块起始地址，默认 H0B.00（实际电机转速）。</summary>
@@ -287,11 +318,11 @@ namespace Testbench.Model
         public bool TorqueFeedbackIs32Bit { get; set; } = false;
 
         // ---------- 转矩给定（被拖行模式） ----------
-        /// <summary>转矩给定寄存器 H31.11 通讯给定转矩指令（32 位，0.001%）。</summary>
-        public int TorqueSetRegister { get; set; } = 0x310B;
-        public bool TorqueSetIs32Bit { get; set; } = true;
-        /// <summary>每个计数对应的百分比（0.001% 分辨率时填 1000）。</summary>
-        public double TorqueSetUnitPercent { get; set; } = 1000.0;
+        /// <summary>H07.03 转矩指令键盘（数字）设定值（16 位有符号，0.1%，±3000）。</summary>
+        public int TorqueSetRegister { get; set; } = 0x0703;
+        public bool TorqueSetIs32Bit { get; set; } = false;
+        /// <summary>每个计数对应的百分比（0.1% 分辨率时填 100）。</summary>
+        public double TorqueSetUnitPercent { get; set; } = 100.0;
         /// <summary>32 位参数低字是否在前（H0C.28=1 时低字在前）。</summary>
         public bool LowWordFirst { get; set; } = true;
 
@@ -302,9 +333,19 @@ namespace Testbench.Model
         public int SpeedModeValue { get; set; } = 0;             // 0-速度模式
         public int TorqueModeValue { get; set; } = 2;            // 2-转矩模式
         public int TorqueSourceRegister { get; set; } = 0x0702;  // H07.02 转矩指令选择
-        public int TorqueSourceCommValue { get; set; } = 4;      // 4-通信给定
+        public int TorqueSourceCommValue { get; set; } = 0;      // 0-主转矩指令 A 来源（H07.03 数字给定）
         public int SpeedLimitPositiveRegister { get; set; } = 0x0713; // H07.19 转矩模式正向速度限制
         public int SpeedLimitNegativeRegister { get; set; } = 0x0714; // H07.20 转矩模式负向速度限制
+
+        /// <summary>
+        /// 进入转矩模式前是否自动屏蔽飞车故障（Er.234）。
+        /// 被拖行工况下转矩方向与转速方向天然相反，IS650P 手册 Er.234 条目 NOTE 明确要求 H0A-12=0。
+        /// </summary>
+        public bool ShieldFlycarInTorqueMode { get; set; } = true;
+        /// <summary>飞车检测选择寄存器 H0A.12（IS650P：0=屏蔽飞车故障，1=使能检测）。</summary>
+        public int FlycarShieldRegister { get; set; } = 0x0A0C;
+        /// <summary>写入飞车检测寄存器的值：0=屏蔽。</summary>
+        public int FlycarShieldValue { get; set; } = 0;
 
         /// <summary>方向寄存器：SV630P 没有这种寄存器（0x0602 是速度指令选择），方向用给定值的正负号表示，故默认 0=不写。</summary>
         public int LegacyDirectionRegister { get; set; } = 0;
@@ -313,6 +354,8 @@ namespace Testbench.Model
 
         /// <summary>故障复位寄存器 H0D.01。</summary>
         public int FaultResetRegister { get; set; } = 0x0D01;
+        /// <summary>故障码监视 H0b.34（0 表示无故障，非 0 时驱动器拒绝励磁）。</summary>
+        public int FaultCodeRegister { get; set; } = 0x0B22;
 
         // ---------- 通讯 ----------
         public int PollIntervalMs { get; set; } = 200;
@@ -330,6 +373,14 @@ namespace Testbench.Model
         public int DragTorqueSign { get; set; } = -1;
         /// <summary>被测转速低于该值时按正向施加阻力矩，避免零点抖动。</summary>
         public double DragZeroSpeedRpm { get; set; } = 1.0;
+        /// <summary>
+        /// 阻力矩方向锁定：实测转速必须持续超过 DragDirectionHoldMs，
+        /// 且绝对值大于 DragDirectionMinRpm，才允许翻转阻力矩方向。
+        /// 否则滚筒在 0 附近抖动时给定符号会反复翻转，转矩来回爬。
+        /// </summary>
+        public double DragDirectionMinRpm { get; set; } = 50.0;
+        /// <summary>阻力矩方向翻转的持续确认时间，单位 ms。</summary>
+        public int DragDirectionHoldMs { get; set; } = 1000;
 
         /// <summary>换向前判定“已停转”的转速阈值，实测转速低于该值才允许切换方向。</summary>
         public double DirectionSwitchSpeedRpm { get; set; } = 5.0;
