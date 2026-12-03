@@ -124,6 +124,14 @@ namespace Testbench.Model
                 ConfigVersion = 3;
             }
 
+            // v4：控制字寄存器曾被误写成 0x0D8B，驱动器对该地址一律回异常码 0x02（非法数据地址），
+            // 表现为“使能指令下发失败”、两个模式都无法正反转。统一纠正回现场已验证的 0x0D0B。
+            if (ConfigVersion < 4)
+            {
+                if (Drive.ControlWordRegister == 0x0D8B) Drive.ControlWordRegister = 0x0D0B;
+                ConfigVersion = 4;
+            }
+
             if (Work.TargetSpeedKmh < 0 || Work.TargetSpeedKmh > 300) Work.TargetSpeedKmh = 30;
             if (Work.DragTorqueNm < 0 || Work.DragTorqueNm > 300) Work.DragTorqueNm = 2;
             if (Work.TorqueRampStepNm < 0 || Work.TorqueRampStepNm > 50) Work.TorqueRampStepNm = 0.5;
@@ -276,8 +284,8 @@ namespace Testbench.Model
         public int PollIntervalMs { get; set; } = 200;
         public int TimeoutMs { get; set; } = 150;
         public int Retries { get; set; } = 2;
-        /// <summary>报文日志是否记录轮询帧（数据量大，默认关闭）。</summary>
-        public bool LogPollingFrames { get; set; } = false;
+        /// <summary>报文日志是否记录轮询帧。保留字段：当前 Data-*.txt 始终记录全部收发帧，便于事后排查。</summary>
+        public bool LogPollingFrames { get; set; } = true;
     }
 
     public class SafetyConfig

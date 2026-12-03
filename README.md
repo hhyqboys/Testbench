@@ -246,11 +246,13 @@ P_{\text{kW}} = \frac{T_{\text{N·m}} \cdot n_{\text{rpm}} \cdot 2\pi}{60 \times
 | 文件 | 内容 | 滚动 |
 | --- | --- | --- |
 | `%LOCALAPPDATA%\Testbench\logs\log-yyyyMMdd.txt` | 主日志：启动信息（版本 / 进程 / OS / .NET / 配置摘要）、串口开关、使能 / 停止 / 换向、模式切换、应用设定、超速保护、转矩阶梯每一步、未处理异常 | 按天，保留 31 天 |
-| `%LOCALAPPDATA%\Testbench\logs\Data-yyyyMMddHH.txt` | 报文日志：收发的每一帧原始数据（`Drive.LogPollingFrames=true` 时含轮询帧） | 按小时，保留 31 份 |
+| `%LOCALAPPDATA%\Testbench\logs\Data-yyyyMMddHH.txt` | 报文日志：收发的每一帧原始数据，一行一帧，格式 `HH:mm:ss.fff TX/RX 01 06 0D 0B 00 01 <CRC>`，轮询帧同样记录 | 按小时，保留 31 份 |
 
 - 主日志每 5 s 刷盘，退出时 `CloseAndFlush`，异常退出也会留下最后几秒的记录；
 - `AppDomain` / UI 线程 / 未观察任务异常全部写 `[FTL]` 或 `[ERR]`，带堆栈，便于区分"程序 bug"和"设备/通讯故障"；
 - 转矩阶梯每走一步记一行：`转矩阶梯：给定 -3.50%（-1.75 N·m），目标 10.00%，实测 963 rpm`，可以直接按时间戳核对节奏是否为 500 ms；
+- 写寄存器失败会带上目标地址，例如 `写 0x0D8B=0x0004：从站返回异常码 0x02（功能码 0x86）`，能一眼看出是哪个地址被从站拒绝；
+- **报"从站返回异常码 0x02"= 地址非法**，不是通讯断线。历史上控制字曾被误配成 `0x0D8B`（3467），驱动器对该地址一律回 0x02，连锁表现就是"使能指令下发失败"、被拖行/拖行两个模式都点不动正反转。正确地址是 `0x0D0B`（3339）。配置版本升到 v4 时会自动把 0x0D8B 纠正回 0x0D0B，老配置不用手改；
 - 出问题把这两个文件打包发回来即可，不需要现场复现。
 
 ## 10. 项目结构
@@ -297,4 +299,4 @@ dotnet build TestbenchSetup\TestbenchSetup.wixproj -c Release -p:InstallerVersio
 - 串口校验位固定 None，如需偶校验要改 `Adapter/SerialPort.cs` 的 `Parity`。
 - 32 位参数的字序按 `H0C.28 = 1`（低字在前）假设，若现场为高字在前，把 `Drive.LowWordFirst` 改为 `false`。
 - 转矩模式依赖驱动器支持通信给定转矩（SV630P/IS650P 需确认固件版本与 `H31.11` 权限）。
-- 轮询帧默认不写入报文列表，排查通讯时可在配置里把 `Drive.LogPollingFrames` 设为 `true`。
+- 报文日志 `Data-*.txt` 默认记录全部收发帧（含 200 ms 一轮的轮询帧），单小时约几 MB，出问题优先看它。

@@ -52,6 +52,22 @@ namespace Testbench.Adapter
 
         public bool IsOpen => _port?.IsOpen == true;
 
+        /// <summary>是否把每一帧收发落到报文日志（%LOCALAPPDATA%\Testbench\logs\Data-*.txt）。</summary>
+        public bool LogFrames { get; set; } = true;
+
+        /// <summary>写报文日志：时间 方向 十六进制。任何异常都吞掉，绝不影响通讯。</summary>
+        private static void WriteFrameLog(string direction, byte[] frame)
+        {
+            try
+            {
+                var logger = App.specialLogger;
+                if (logger == null) return;
+                string hex = BitConverter.ToString(frame).Replace("-", " ");
+                logger.Information("{Time} {Direction} {Hex}", DateTime.Now.ToString("HH:mm:ss.fff"), direction, hex);
+            }
+            catch { }
+        }
+
         public string? LastError { get; private set; }
 
         /// <summary>发送一帧（含 CRC）。</summary>
@@ -261,6 +277,8 @@ namespace Testbench.Adapter
                 return;
             }
 
+            if (LogFrames) WriteFrameLog("RX", frame);
+
             FrameReceived?.Invoke(frame);
 
             if (pending == null) return;
@@ -312,6 +330,7 @@ namespace Testbench.Adapter
                     try
                     {
                         _port!.Write(built, 0, built.Length);
+                        if (LogFrames) WriteFrameLog("TX", built);
                         FrameSent?.Invoke(built);
                     }
                     catch (Exception ex)
@@ -390,6 +409,7 @@ namespace Testbench.Adapter
                 (byte)(value >> 8), (byte)(value & 0xFF)
             };
             byte[]? resp = await TransactAsync(frame, 0x06, ct).ConfigureAwait(false);
+            if (resp == null) LastError = $"写 0x{address:X4}=0x{value:X4}：{LastError}";
             return resp != null && resp.Length >= 8;
         }
 
@@ -412,6 +432,7 @@ namespace Testbench.Adapter
             }
 
             byte[]? resp = await TransactAsync(frame.ToArray(), 0x10, ct).ConfigureAwait(false);
+            if (resp == null) LastError = $"写 0x{address:X4} 起 {values.Length} 个字：{LastError}";
             return resp != null && resp.Length >= 8;
         }
 
