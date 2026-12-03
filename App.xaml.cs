@@ -46,8 +46,33 @@ namespace Testbench
         }
 
 
+        protected override void OnExit(ExitEventArgs e)
+        {
+            Log.Information("================ Testbench 退出 (code {Code}) ================", e.ApplicationExitCode);
+            Log.CloseAndFlush();
+            (specialLogger as IDisposable)?.Dispose();
+            base.OnExit(e);
+        }
+
         protected override void OnStartup(StartupEventArgs e)
         {
+            // 全局异常兜底：任何未捕获异常都写进主日志，便于事后判断是程序缺陷还是设备/通讯问题。
+            AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+            {
+                Log.Fatal(args.ExceptionObject as Exception, "未处理异常（AppDomain），进程即将结束");
+                Log.CloseAndFlush();
+            };
+            DispatcherUnhandledException += (_, args) =>
+            {
+                Log.Fatal(args.Exception, "未处理异常（UI 线程）");
+                Log.CloseAndFlush();
+            };
+            TaskScheduler.UnobservedTaskException += (_, args) =>
+            {
+                Log.Error(args.Exception, "未观察的任务异常");
+                args.SetObserved();
+            };
+
             // 部分工控机 / 远程桌面下 WPF 硬件加速会让整窗白屏，
             // 配置里打开 Ui.SoftwareRendering 即可强制软件渲染（必须在建窗之前设置）。
             try
@@ -85,7 +110,7 @@ namespace Testbench
                     path: mainLogPath,
                     outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] [{ProcessId}] [{ThreadId}] {Message:lj}{NewLine}{Exception}",
                     rollingInterval: RollingInterval.Day,
-                    flushToDiskInterval: TimeSpan.FromSeconds(30),
+                    flushToDiskInterval: TimeSpan.FromSeconds(5),
                     retainedFileCountLimit: 31)
                 .WriteTo.Console(
                     outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] [{ProcessId}] [{ThreadId}] {Message:lj}{NewLine}{Exception}",
@@ -105,6 +130,19 @@ namespace Testbench
 
             // Set the main windows and show it.
             MainWindow = _host.Services.GetRequiredService<MainWindow>();
+
+            var cfgForLog = Model.AppConfig.Load();
+            Log.Information("================ Testbench 启动 ================");
+            Log.Information("版本 {Version}，进程 {Pid}，OS {Os}，.NET {Fx}",
+                typeof(App).Assembly.GetName().Version?.ToString(),
+                Environment.ProcessId,
+                Environment.OSVersion.VersionString,
+                Environment.Version);
+            Log.Information("日志目录 {Dir}", logsDirectory);
+            Log.Information("配置 {Config}：模式 {Mode}，模拟 {Sim}，软件渲染 {Soft}，串口 {Port}，报文日志含轮询 {Poll}",
+                Model.AppConfig.ConfigPath, cfgForLog.Work.Mode, cfgForLog.Ui.Simulation,
+                cfgForLog.Ui.SoftwareRendering, cfgForLog.Serial.PortName, cfgForLog.Drive.LogPollingFrames);
+
             MainWindow.Show();
             base.OnStartup(e);
         }

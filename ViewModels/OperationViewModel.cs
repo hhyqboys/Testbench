@@ -623,6 +623,9 @@ namespace Testbench.ViewModels
                 IsConnected = true;
                 _commOk = 0;
                 _commFail = 0;
+                Log.Information("串口已打开：{Port} {Baud} {Data}{Parity}{Stop}，从站 {Slave}",
+                    SelectedPort, Config.Serial.Baudrate, Config.Serial.DataBits,
+                    "N", Config.Serial.StopBits, Config.Drive.SlaveId);
                 Status("串口已连接，正在读取驱动器数据…", OkBrush);
                 StartLoops();
 
@@ -641,6 +644,7 @@ namespace Testbench.ViewModels
             else
             {
                 IsConnected = false;
+                Log.Warning("串口打开失败：{Port} {Error}", SelectedPort, _serial.LastError);
                 Status($"串口打开失败：{_serial.LastError}", ErrorBrush);
             }
         }
@@ -660,6 +664,7 @@ namespace Testbench.ViewModels
             StopLoops();
             _serial.Stop();
             IsConnected = false;
+            Log.Information("已断开串口");
             Status("已断开连接。", InfoBrush);
         }
 
@@ -715,22 +720,27 @@ namespace Testbench.ViewModels
 
                         if (Mode == RunMode.Dragging)
                         {
+                            // 100 ms 粒度推进阶梯，保证 500 ms 步进节奏准确；
+                            // 通讯仍按 300 ms 一次下发，避免把串口压太满。
                             StepTorqueRamp(true);
-                            await WriteTorqueCommandAsync(ct);
+                            if (_tick % 3 == 0)
+                            {
+                                await WriteTorqueCommandAsync(ct);
+                                await WriteControlWordAsync(ct);
+                            }
                         }
                         else if (_tick % 3 == 0 && !_switchingDirection)
                         {
                             StepTorqueRamp(false);
                             await WriteSpeedCommandAsync(ct);
+                            await WriteControlWordAsync(ct);
                         }
-
-                        await WriteControlWordAsync(ct);
                     }
                 }
                 catch (OperationCanceledException) { break; }
                 catch (Exception ex) { Log.Error(ex, "控制循环异常"); }
 
-                try { await Task.Delay(300, ct); }
+                try { await Task.Delay(100, ct); }
                 catch (OperationCanceledException) { break; }
             }
         }
@@ -823,6 +833,7 @@ namespace Testbench.ViewModels
             _tripped = true;
             IsEnabled = false;
 
+            Log.Warning("超速保护动作：实测 {Kmh:F1} km/h 超过阈值 {Limit:F0} km/h，已撤销使能", ActualSpeedKmh, limit);
             Status($"超速保护动作：实测 {ActualSpeedKmh:F1} km/h 超过 {limit:F0} km/h，已撤销使能。", ErrorBrush);
             _ = EmergencyStopAsync();
         }
@@ -856,6 +867,7 @@ namespace Testbench.ViewModels
                 await WriteControlWordAsync(CancellationToken.None);
                 await WriteTorqueCommandAsync(CancellationToken.None, forceZero: true);
                 await WriteSpeedSetAsync(0, CancellationToken.None);
+                Log.Information("撤销使能，输出归零");
                 Status("已撤销使能。", InfoBrush);
                 return;
             }
@@ -875,6 +887,17 @@ namespace Testbench.ViewModels
             }
 
             IsEnabled = true;
+
+            if (Mode == RunMode.Towing)
+            {
+                Log.Information("使能：拖行模式，目标 {Kmh:F1} km/h（{Rpm:F0} rpm），模拟={Sim}",
+                    TargetSpeedKmh, TargetSpeedRpm, Simulation);
+            }
+            else
+            {
+                Log.Information("使能：被拖行模式，阻力矩 {Nm:F1} N·m（{Pct:F0}%），阶梯 {Step:F2} N·m / {Interval} ms，模拟={Sim}",
+                    DragTorqueNm, DragTorquePercent, TorqueRampStepNm, TorqueRampIntervalMs, Simulation);
+            }
 
             if (!Simulation)
             {
@@ -1022,6 +1045,7 @@ namespace Testbench.ViewModels
                 }
             }
 
+            Log.Information("停止：清空速度/转矩给定并撤销使能（模拟={Sim}，连接={Connected}）", Simulation, IsConnected);
             Status("已停止。", InfoBrush);
         }
 
@@ -1042,6 +1066,7 @@ namespace Testbench.ViewModels
                 }
 
                 await WriteControlWordAsync(CancellationToken.None);
+                Log.Information("切换运行模式：{Mode}", Mode);
                 Status(Mode == RunMode.Dragging
                     ? "已切换到被拖行模式（转矩控制）。"
                     : "已切换到拖行模式（速度控制）。", OkBrush);
@@ -1064,6 +1089,8 @@ namespace Testbench.ViewModels
             if (Mode == RunMode.Towing)
             {
                 if (!Simulation && IsEnabled) await WriteSpeedSetAsync(TargetSpeedRpm, CancellationToken.None);
+                Log.Information("应用设定：拖行 {Kmh:F1} km/h = {Rpm:F0} rpm，滚筒 Ø{D:F0} mm，使能={Enabled}",
+                    TargetSpeedKmh, TargetSpeedRpm, RollerDiameterMm, IsEnabled);
                 Status($"已应用：{TargetSpeedKmh:F1} km/h = {TargetSpeedRpm:F0} rpm（滚筒 Ø{RollerDiameterMm:F0} mm）。", OkBrush);
             }
             else
@@ -1074,6 +1101,9 @@ namespace Testbench.ViewModels
                 string rampNote = TorqueRampStepNm <= 0.001
                     ? "直接阶跃"
                     : $"按 {TorqueRampStepNm:F2} N·m / {TorqueRampIntervalMs} ms 阶梯逼近";
+
+                Log.Information("应用设定：被拖行 {Nm:F1} N·m（{Pct:F1}%，超额定={Over}），阶梯 {Step:F2} N·m / {Interval} ms，使能={Enabled}",
+                    DragTorqueNm, DragTorquePercent, overRated, TorqueRampStepNm, TorqueRampIntervalMs, IsEnabled);
 
                 Status(overRated
                     ? $"目标阻力矩 {DragTorqueNm:F1} N·m（{DragTorquePercent:F0}%，已超额定），{rampNote}。"
@@ -1176,21 +1206,42 @@ namespace Testbench.ViewModels
                         double stepPercent = RollerMath.NmToPercent(_torqueRampStepNm, EffectiveRatedTorqueNm);
                         if (stepPercent <= 0.0001) stepPercent = 1.0;
 
-                        long now = Environment.TickCount64;
-                        if (_lastTorqueStepTick == 0 || now - _lastTorqueStepTick >= TorqueRampIntervalMs)
+                        double diff = target - _torqueCmdPercent;
+                        if (Math.Abs(diff) > 0.0001)
                         {
-                            _lastTorqueStepTick = now;
+                            long now = Environment.TickCount64;
+                            int interval = Math.Max(100, TorqueRampIntervalMs);
 
-                            double diff = target - _torqueCmdPercent;
-                            if (Math.Abs(diff) <= stepPercent)
+                            // 阶梯按“应走步数”推进：控制循环 / 模拟刷新粒度比 interval 粗时，
+                            // 一次补齐多步，长期节奏仍严格等于 interval（例如 500 ms 一步）。
+                            int steps;
+                            if (_lastTorqueStepTick == 0)
                             {
-                                _torqueCmdPercent = target;
+                                _lastTorqueStepTick = now;
+                                steps = 1;
                             }
                             else
                             {
+                                steps = (int)((now - _lastTorqueStepTick) / interval);
+                                if (steps > 0)
+                                {
+                                    steps = Math.Min(steps, 20);       // 长时间卡顿后最多补 20 步，避免一跳到位
+                                    _lastTorqueStepTick += (long)steps * interval;
+                                }
+                            }
+
+                            for (int i = 0; i < steps; i++)
+                            {
+                                diff = target - _torqueCmdPercent;
+                                if (Math.Abs(diff) <= stepPercent)
+                                {
+                                    _torqueCmdPercent = target;
+                                    break;
+                                }
                                 _torqueCmdPercent += Math.Sign(diff) * stepPercent;
                             }
-                            changed = true;
+
+                            if (steps > 0) changed = true;
                         }
                     }
                 }
@@ -1198,6 +1249,11 @@ namespace Testbench.ViewModels
 
             if (changed)
             {
+                Log.Debug("转矩阶梯：给定 {Pct:F2}%（{Nm:F2} N·m），目标 {Target:F2}%，实测 {Rpm:F0} rpm",
+                    _torqueCmdPercent,
+                    RollerMath.PercentToNm(_torqueCmdPercent, EffectiveRatedTorqueNm),
+                    DragTorquePercent,
+                    ActualSpeedRpm);
                 OnPropertyChanged(nameof(TorqueCommandPercent));
                 OnPropertyChanged(nameof(TorqueCommandNm));
                 OnPropertyChanged(nameof(TorqueCommandText));
@@ -1470,6 +1526,7 @@ namespace Testbench.ViewModels
         // ==================== 其它 ====================
         private void Status(string message, Brush brush)
         {
+            Log.Debug("状态：{Message}", message);
             RunOnUi(() =>
             {
                 StatusMessage = message;

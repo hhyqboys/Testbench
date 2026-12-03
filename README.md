@@ -88,6 +88,7 @@ dotnet build Testbench.sln -c Release
 - 使能后从 0 开始按 0.5 N·m / 500 ms 爬升，直到目标值；中途改小目标会自动**反向递减**，同样每 500 ms 一步；
 - 点"停止"或去使能时给定立即归零并复位阶梯，下次使能重新从 0 爬升；
 - 界面上"工况设定"里的"转矩阶梯（每 500 ms 步进）"就是步长输入；KPI 转矩卡片的副标题显示**实际给定**（如"给定 -3.0 N·m（-6%）"），可与曲线上的转矩%对照看爬坡过程。
+- 控制循环以 100 ms 粒度推进阶梯、按 300 ms 一次向驱动器下发给定；阶梯按"应走步数"补齐，长期节奏严格等于 `TorqueRampIntervalMs`，不会因为循环抖动变成 600 ms。
 
 ### 4.3 正反转切换（零速互锁）
 
@@ -231,7 +232,21 @@ P_{\text{kW}} = \frac{T_{\text{N·m}} \cdot n_{\text{rpm}} \cdot 2\pi}{60 \times
 7. 超速保护默认 120 km/h，台架限速更低时改 `Safety.MaxSpeedKmh`。
 8. 换向不需要先按"停止"：运行中点"反转"会自动减速到 0 再换向。若现场停车太慢导致换向超时，先确认驱动器减速时间参数（速度给定写 0 后的实际减速斜坡），必要时把 `Safety.DirectionSwitchTimeoutMs` 调大；若低速抖动导致迟迟判不到停转，把 `DirectionSwitchSpeedRpm` 适当调大（如 10）。
 
-## 9. 项目结构
+## 9. 运行日志
+
+程序用 Serilog 落盘，位置固定（每次安装都一样）：
+
+| 文件 | 内容 | 滚动 |
+| --- | --- | --- |
+| `%LOCALAPPDATA%\Testbench\logs\log-yyyyMMdd.txt` | 主日志：启动信息（版本 / 进程 / OS / .NET / 配置摘要）、串口开关、使能 / 停止 / 换向、模式切换、应用设定、超速保护、转矩阶梯每一步、未处理异常 | 按天，保留 31 天 |
+| `%LOCALAPPDATA%\Testbench\logs\Data-yyyyMMddHH.txt` | 报文日志：收发的每一帧原始数据（`Drive.LogPollingFrames=true` 时含轮询帧） | 按小时，保留 31 份 |
+
+- 主日志每 5 s 刷盘，退出时 `CloseAndFlush`，异常退出也会留下最后几秒的记录；
+- `AppDomain` / UI 线程 / 未观察任务异常全部写 `[FTL]` 或 `[ERR]`，带堆栈，便于区分"程序 bug"和"设备/通讯故障"；
+- 转矩阶梯每走一步记一行：`转矩阶梯：给定 -3.50%（-1.75 N·m），目标 10.00%，实测 963 rpm`，可以直接按时间戳核对节奏是否为 500 ms；
+- 出问题把这两个文件打包发回来即可，不需要现场复现。
+
+## 10. 项目结构
 
 ```
 Testbench/
@@ -245,7 +260,7 @@ Testbench/
 └─ doc/                         # IS650P / SV630P 伺服手册
 ```
 
-## 10. 安装包（MSI）
+## 11. 安装包（MSI）
 
 安装工程按 `hhyqboys/TestingSoftware` 的 ElectricControlSetup 模板重做：`Product.wxs` 单文件描述产品，`HarvestDirectory` 构建时自动收集 `bin\Release\net8.0-windows\` 下全部输出（含依赖 dll、runtimeconfig、deps.json），`ExcludePdb.xslt` 过滤掉 pdb（同时清理指向被删组件的 ComponentRef，避免链接期 WIX0094）。
 
