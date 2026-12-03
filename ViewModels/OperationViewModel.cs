@@ -541,6 +541,48 @@ namespace Testbench.ViewModels
         public ICommand ClearLogCommand { get; }
         public ICommand FaultResetCommand { get; }
         public ICommand ReadTestCommand { get; }
+        public ICommand ReadBrakeParamsCommand { get; }
+        public ICommand WriteBrakeParamsCommand { get; }
+
+        // ==================== 高级：制动电阻参数（H02-24 ~ H02-27） ====================
+        private const int BrakeCoolingRegister = 0x0218;      // H02-24 电阻散热系数 %
+        private const int BrakeModeRegister = 0x0219;          // H02-25 制动电阻设置
+        private const int BrakePowerRegister = 0x021A;         // H02-26 外接制动电阻功率 W
+        private const int BrakeResistanceRegister = 0x021B;    // H02-27 外接制动电阻阻值 Ω
+        private const int BrakeMinResistanceRegister = 0x0215; // H02-21 允许的最小阻值（只读）
+
+        private int _brakeCoolingPercent = 30;
+        private int _brakeSettingMode = 1;
+        private int _brakePowerW = 10000;
+        private int _brakeResistanceOhm = 50;
+
+        /// <summary>H02-24 电阻散热系数（%）。</summary>
+        public int BrakeCoolingPercent
+        {
+            get => _brakeCoolingPercent;
+            set => SetField(ref _brakeCoolingPercent, value);
+        }
+
+        /// <summary>H02-25 制动电阻设置：1=外接自然冷却，2=外接强迫风冷，3=不用电阻。</summary>
+        public int BrakeSettingMode
+        {
+            get => _brakeSettingMode;
+            set => SetField(ref _brakeSettingMode, value);
+        }
+
+        /// <summary>H02-26 外接制动电阻功率（W）。</summary>
+        public int BrakePowerW
+        {
+            get => _brakePowerW;
+            set => SetField(ref _brakePowerW, value);
+        }
+
+        /// <summary>H02-27 外接制动电阻阻值（Ω），不得小于 H02-21。</summary>
+        public int BrakeResistanceOhm
+        {
+            get => _brakeResistanceOhm;
+            set => SetField(ref _brakeResistanceOhm, value);
+        }
 
         public OperationViewModel()
         {
@@ -578,6 +620,8 @@ namespace Testbench.ViewModels
             ClearLogCommand = new SyncCommand(_ => MessageList.Clear());
             FaultResetCommand = new AsyncCommand(async _ => await FaultResetAsync());
             ReadTestCommand = new AsyncCommand(async _ => await ReadTestAsync());
+            ReadBrakeParamsCommand = new AsyncCommand(async _ => await ReadBrakeParamsAsync());
+            WriteBrakeParamsCommand = new AsyncCommand(async _ => await WriteBrakeParamsAsync());
 
             ScanPorts();
 
@@ -1279,6 +1323,83 @@ namespace Testbench.ViewModels
 
             DiagnosticText = $"0x{Config.Drive.FeedbackStartRegister:X4} 起 {regs.Length} 个字：" +
                              string.Join(" ", regs.Select(r => $"0x{r:X4}({(short)r})"));
+        }
+
+        // ==================== 高级：制动电阻参数读写 ====================
+        /// <summary>读 H02-24 ~ H02-27 四个功能码，填入高级设置输入框。</summary>
+        private async Task ReadBrakeParamsAsync()
+        {
+            if (!IsConnected) { Status("未连接设备，无法读取制动电阻参数。", WarnBrush); return; }
+
+            var regs = await _serial.ReadHoldingRegistersAsync(BrakeCoolingRegister, 4);
+            if (regs == null || regs.Length < 4)
+            {
+                Status($"读取制动电阻参数失败：{_serial.LastError}", ErrorBrush);
+                Log.Warning("读取 H02-24~27 失败：{Err}", _serial.LastError);
+                return;
+            }
+
+            BrakeCoolingPercent = regs[0];
+            BrakeSettingMode = regs[1];
+            BrakePowerW = regs[2];
+            BrakeResistanceOhm = regs[3];
+
+            Log.Information("读取制动电阻参数：H02-24={A}%、H02-25={B}、H02-26={C} W、H02-27={D} Ω",
+                regs[0], regs[1], regs[2], regs[3]);
+            Status($"已读取：散热系数 {regs[0]}%、设置 {regs[1]}、功率 {regs[2]} W、阻值 {regs[3]} Ω", OkBrush);
+        }
+
+        /// <summary>
+        /// 写 H02-24 ~ H02-27。三项硬校验：
+        /// 1) 必须已连接；2) 必须未使能（H02 组为停机设定）；3) 阻值不得小于 H02-21，否则必报 Er.922 且制动管关闭。
+        /// </summary>
+        private async Task WriteBrakeParamsAsync()
+        {
+            if (!IsConnected) { Status("未连接设备，无法写入。", WarnBrush); return; }
+            if (IsEnabled) { Status("请先撤销使能，再修改制动电阻参数（H02 组为停机设定）。", WarnBrush); return; }
+
+            var minRegs = await _serial.ReadHoldingRegistersAsync(BrakeMinResistanceRegister, 1);
+            int minOhm = minRegs != null && minRegs.Length > 0 ? minRegs[0] : 0;
+
+            if (minOhm > 0 && BrakeResistanceOhm < minOhm)
+            {
+                string msg = $"阻值 {BrakeResistanceOhm} Ω 小于驱动器允许最小值 {minOhm} Ω（H02-21），"
+                             + "写入会立刻触发 Er.922 并关闭制动管，已拒绝。";
+                Log.Warning("拒绝写入制动电阻参数：{Msg}", msg);
+                Status(msg, ErrorBrush);
+                return;
+            }
+
+            var items = new (int Addr, int Value, string Name)[]
+            {
+                (BrakeCoolingRegister, BrakeCoolingPercent, "H02-24 散热系数"),
+                (BrakeModeRegister, BrakeSettingMode, "H02-25 制动电阻设置"),
+                (BrakePowerRegister, BrakePowerW, "H02-26 电阻功率"),
+                (BrakeResistanceRegister, BrakeResistanceOhm, "H02-27 电阻阻值"),
+            };
+
+            foreach (var it in items)
+            {
+                if (it.Value < 0 || it.Value > 65535)
+                {
+                    Status($"{it.Name} 的值 {it.Value} 超出 0~65535。", ErrorBrush);
+                    return;
+                }
+                if (!await WriteRegisterAsync(it.Addr, (ushort)it.Value, CancellationToken.None))
+                {
+                    Status($"写入 {it.Name} 失败：{_serial.LastError}", ErrorBrush);
+                    Log.Warning("写入 {Name}(0x{Addr:X4})={Value} 失败：{Err}", it.Name, it.Addr, it.Value, _serial.LastError);
+                    return;
+                }
+            }
+
+            Log.Information("写入制动电阻参数：H02-24={A}%、H02-25={B}、H02-26={C} W、H02-27={D} Ω",
+                BrakeCoolingPercent, BrakeSettingMode, BrakePowerW, BrakeResistanceOhm);
+
+            await Task.Delay(300);
+            await ReadBrakeParamsAsync();
+            Status($"已写入并回读确认：散热系数 {BrakeCoolingPercent}%、设置 {BrakeSettingMode}、"
+                   + $"功率 {BrakePowerW} W、阻值 {BrakeResistanceOhm} Ω", OkBrush);
         }
 
         // ==================== 寄存器写入 ====================

@@ -515,6 +515,79 @@
                                         Style="{StaticResource XGhostButton}" />
                                 </StackPanel>
 
+                                <Border
+                                    Margin="0,14,0,0"
+                                    BorderBrush="#E3E8F0"
+                                    BorderThickness="0,1,0,0" />
+
+                                <TextBlock
+                                    Margin="0,12,0,0"
+                                    Style="{StaticResource XCaption}"
+                                    Text="制动电阻参数（H02 组 · 停机设定）" />
+
+                                <Grid Margin="0,8,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="10" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource XCaption}" Text="H02-24 散热系数 %" />
+                                        <TextBox
+                                            Margin="0,6,0,0"
+                                            Style="{StaticResource XInput}"
+                                            Text="{Binding BrakeCoolingPercent, UpdateSourceTrigger=LostFocus}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Style="{StaticResource XCaption}" Text="H02-25 设置 1自然/2风冷/3不用" />
+                                        <TextBox
+                                            Margin="0,6,0,0"
+                                            Style="{StaticResource XInput}"
+                                            Text="{Binding BrakeSettingMode, UpdateSourceTrigger=LostFocus}" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="10" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource XCaption}" Text="H02-26 电阻功率 W" />
+                                        <TextBox
+                                            Margin="0,6,0,0"
+                                            Style="{StaticResource XInput}"
+                                            Text="{Binding BrakePowerW, UpdateSourceTrigger=LostFocus}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Style="{StaticResource XCaption}" Text="H02-27 电阻阻值 Ω" />
+                                        <TextBox
+                                            Margin="0,6,0,0"
+                                            Style="{StaticResource XInput}"
+                                            Text="{Binding BrakeResistanceOhm, UpdateSourceTrigger=LostFocus}" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <StackPanel Margin="0,10,0,0" Orientation="Horizontal">
+                                    <Button
+                                        MinWidth="104"
+                                        Command="{Binding ReadBrakeParamsCommand}"
+                                        Content="读取电阻参数"
+                                        Style="{StaticResource XGhostButton}" />
+                                    <Button
+                                        MinWidth="104"
+                                        Margin="8,0,0,0"
+                                        Command="{Binding WriteBrakeParamsCommand}"
+                                        Content="写入电阻参数"
+                                        Style="{StaticResource XPrimaryButton}" />
+                                </StackPanel>
+
+                                <TextBlock
+                                    Margin="0,8,0,0"
+                                    Style="{StaticResource XHint}"
+                                    Text="H02-27 不得小于 H02-21（驱动器允许的最小阻值），否则会触发 Er.922 并关闭制动管；写入前程序会自动读 H02-21 校验。修改前请先撤销使能。" />
+
                                 <TextBlock
                                     Margin="0,10,0,0"
                                     Style="{StaticResource XHint}"
