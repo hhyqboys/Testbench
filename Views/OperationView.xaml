@@ -513,12 +513,6 @@
                                         Command="{Binding ReadTestCommand}"
                                         Content="读取测试"
                                         Style="{StaticResource XGhostButton}" />
-                                    <Button
-                                        MinWidth="96"
-                                        Margin="8,0,0,0"
-                                        Command="{Binding FaultResetCommand}"
-                                        Content="故障复位"
-                                        Style="{StaticResource XGhostButton}" />
                                 </StackPanel>
 
                                 <TextBlock
@@ -771,6 +765,23 @@
                                         VerticalAlignment="Center"
                                         Kind="Stop" />
                                     <TextBlock VerticalAlignment="Center" Text="停止" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button
+                                Width="118"
+                                Margin="10,0,0,0"
+                                Background="#3A4A63"
+                                AutomationProperties.AutomationId="BtnFaultReset" AutomationProperties.Name="清除故障" Command="{Binding FaultResetCommand}"
+                                Style="{StaticResource XActionBase}">
+                                <StackPanel Orientation="Horizontal">
+                                    <icon:PackIconMaterial
+                                        Width="18"
+                                        Height="18"
+                                        Margin="0,0,8,0"
+                                        VerticalAlignment="Center"
+                                        Kind="Restart" />
+                                    <TextBlock VerticalAlignment="Center" Text="清除故障" />
                                 </StackPanel>
                             </Button>
                         </StackPanel>
