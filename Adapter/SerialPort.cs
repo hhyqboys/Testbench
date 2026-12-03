@@ -270,10 +270,13 @@ namespace Testbench.Adapter
             var pending = _pending;
 
             // 部分 485 转换器会把发送帧回显，先剔除，避免把请求当响应。
-            if (pending != null && pending.Request != null &&
+            // 例外：功能码 0x06（写单个寄存器）的正确应答本身就是请求帧的原样回显，
+            // 按内容比较剔除会把真实应答一起丢掉，表现为“写控制字/故障复位 通讯超时”。
+            if (pending != null && pending.Function != 0x06 && pending.Request != null &&
                 frame.Length == pending.Request.Length &&
                 frame.SequenceEqual(pending.Request))
             {
+                if (LogFrames) WriteFrameLog("ECHO", frame);
                 return;
             }
 

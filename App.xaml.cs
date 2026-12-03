@@ -119,12 +119,12 @@ namespace Testbench
             specialLogger = new LoggerConfiguration()
                  .WriteTo.Async(async => async.File(
                         path: generalLogPath,
-                        outputTemplate: "{Message:lj}",
+                        outputTemplate: "{Message:lj}{NewLine}",
                         rollingInterval: RollingInterval.Hour,
                         retainedFileCountLimit: 31,
                         buffered: true, // 启用缓冲
-                        flushToDiskInterval: TimeSpan.FromSeconds(10), // 每10秒刷新缓冲区
-                        fileSizeLimitBytes: 1_000_000_000 // 限制单个文件大小为 10MB
+                        flushToDiskInterval: TimeSpan.FromSeconds(2), // 每 2 秒刷盘，断电也能留下最近的帧
+                        fileSizeLimitBytes: 50_000_000 // 单个文件上限 50MB，超出后按小时滚动继续写
                     ))
                  .CreateLogger();
 
