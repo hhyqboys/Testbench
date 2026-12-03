@@ -428,8 +428,11 @@
                         </StackPanel>
                     </Border>
 
-                    <!--  高级与诊断  -->
-                    <Expander Margin="0,0,0,10" IsExpanded="False">
+                    <!--  高级与诊断（默认隐藏，连按 5 次 Ctrl 显示）  -->
+                    <Expander
+                        Margin="0,0,0,10"
+                        IsExpanded="{Binding AdvancedVisible, Mode=OneWay}"
+                        Visibility="{Binding AdvancedVisible, Converter={StaticResource BoolToVis}}">
                         <Expander.Header>
                             <TextBlock Style="{StaticResource SectionTitle}" Text="高级 · 寄存器映射与诊断" />
                         </Expander.Header>

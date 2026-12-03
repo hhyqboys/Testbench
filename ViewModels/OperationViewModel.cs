@@ -584,6 +584,28 @@ namespace Testbench.ViewModels
             set => SetField(ref _brakeResistanceOhm, value);
         }
 
+        /// <summary>
+        /// 高级设置区块是否可见。默认隐藏，避免现场误改寄存器；
+        /// 在主界面连续按 5 次 Ctrl 才展开。
+        /// </summary>
+        private bool _advancedVisible;
+        public bool AdvancedVisible
+        {
+            get => _advancedVisible;
+            private set => SetField(ref _advancedVisible, value);
+        }
+
+        /// <summary>切换高级设置可见性（连续按 5 次 Ctrl 触发）。</summary>
+        public void ToggleAdvancedVisible()
+        {
+            AdvancedVisible = !AdvancedVisible;
+            Log.Information("高级设置{State}", AdvancedVisible ? "已展开（连按 5 次 Ctrl）" : "已隐藏");
+            if (AdvancedVisible)
+            {
+                Status("高级设置已展开：可读写寄存器映射与制动电阻参数。", WarnBrush);
+            }
+        }
+
         public OperationViewModel()
         {
             Config = AppConfig.Load();
