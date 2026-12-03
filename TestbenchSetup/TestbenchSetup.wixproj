@@ -5,7 +5,7 @@
   <!-- 格式：主版本.次版本.修订号.构建号                            -->
   <!-- ============================================================ -->
   <PropertyGroup>
-    <InstallerVersion Condition="'$(InstallerVersion)' == ''">1.0.13.0</InstallerVersion>
+    <InstallerVersion Condition="'$(InstallerVersion)' == ''">1.0.14.0</InstallerVersion>
   </PropertyGroup>
 
   <!-- 默认平台：未指定或 AnyCPU 时自动使用 x64 -->
@@ -85,3 +85,4 @@
   </Target>
 
 </Project>
+
