@@ -428,16 +428,14 @@
                         </StackPanel>
                     </Border>
 
-                    <!--  高级与诊断（默认隐藏，连按 5 次 Ctrl 显示）  -->
-                    <Expander
-                        Margin="0,0,0,10"
-                        IsExpanded="{Binding AdvancedVisible, Mode=OneWay}"
-                        Visibility="{Binding AdvancedVisible, Converter={StaticResource BoolToVis}}">
+                    <!--  高级与诊断（寄存器映射配置区默认隐藏，连按 5 次 Ctrl 显示；制动电阻区常驻）  -->
+                    <Expander Margin="0,0,0,10">
                         <Expander.Header>
                             <TextBlock Style="{StaticResource SectionTitle}" Text="高级 · 寄存器映射与诊断" />
                         </Expander.Header>
                         <Border Margin="0,8,0,0" Style="{StaticResource XCard}">
                             <StackPanel>
+                                <StackPanel Visibility="{Binding AdvancedVisible, Converter={StaticResource BoolToVis}}">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -516,6 +514,7 @@
                                         Command="{Binding ReadTestCommand}"
                                         Content="读取测试"
                                         Style="{StaticResource XGhostButton}" />
+                                </StackPanel>
                                 </StackPanel>
 
                                 <Border

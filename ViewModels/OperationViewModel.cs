@@ -551,7 +551,7 @@ namespace Testbench.ViewModels
         private const int BrakeResistanceRegister = 0x021B;    // H02-27 外接制动电阻阻值 Ω
         private const int BrakeMinResistanceRegister = 0x0215; // H02-21 允许的最小阻值（只读）
 
-        private int _brakeCoolingPercent = 30;
+        private int _brakeCoolingPercent = 50;
         private int _brakeSettingMode = 1;
         private int _brakePowerW = 10000;
         private int _brakeResistanceOhm = 50;
@@ -585,8 +585,9 @@ namespace Testbench.ViewModels
         }
 
         /// <summary>
-        /// 高级设置区块是否可见。默认隐藏，避免现场误改寄存器；
-        /// 在主界面连续按 5 次 Ctrl 才展开。
+        /// 寄存器映射配置区是否可见（从站号/地址/系数/保存配置）。
+        /// 默认隐藏，避免现场误改地址；在主界面连续按 5 次 Ctrl 才显示。
+        /// 制动电阻参数区不受此开关影响，始终可见。
         /// </summary>
         private bool _advancedVisible;
         public bool AdvancedVisible
@@ -595,14 +596,18 @@ namespace Testbench.ViewModels
             private set => SetField(ref _advancedVisible, value);
         }
 
-        /// <summary>切换高级设置可见性（连续按 5 次 Ctrl 触发）。</summary>
+        /// <summary>切换寄存器映射配置区的可见性（连续按 5 次 Ctrl 触发）。</summary>
         public void ToggleAdvancedVisible()
         {
             AdvancedVisible = !AdvancedVisible;
-            Log.Information("高级设置{State}", AdvancedVisible ? "已展开（连按 5 次 Ctrl）" : "已隐藏");
+            Log.Information("寄存器配置区{State}", AdvancedVisible ? "已显示（连按 5 次 Ctrl）" : "已隐藏");
             if (AdvancedVisible)
             {
-                Status("高级设置已展开：可读写寄存器映射与制动电阻参数。", WarnBrush);
+                Status("寄存器配置区已显示：可修改地址映射与保存配置。", WarnBrush);
+            }
+            else
+            {
+                Status("寄存器配置区已隐藏。", InfoBrush);
             }
         }
 
