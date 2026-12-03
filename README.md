@@ -33,6 +33,13 @@ dotnet build Testbench.sln -c Release
 
 > 安装包使用 WiX Toolset SDK 5.0.2，`dotnet build` 时自动还原 NuGet 包，**不需要**单独安装 WiX Toolset。只做上位机调试时直接编译 `Testbench.csproj` 即可。
 
+**桌面快捷方式**：每次编译成功后，`Testbench.csproj` 里的 `RefreshDesktopShortcut` 目标会调用 `tools\make-shortcut.ps1`，把桌面上的「Testbench 滚筒试验台.lnk」重新指向本次生成的 exe（工作目录、图标同步更新）。换配置编译（Debug / Release）后快捷方式会跟着指向最新那次产物；想在 Visual Studio 里关掉这个行为，删掉该 Target 或加 `-p:DesignTimeBuild=true` 即可。也可以手动刷新：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\make-shortcut.ps1 `
+  -ExePath .\bin\Release\net8.0-windows\Testbench.exe
+```
+
 ## 3. 界面说明
 
 **顶部**：串口选择、重新扫描、连接 / 断开、连接状态胶囊。

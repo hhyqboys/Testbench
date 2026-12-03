@@ -25,4 +25,13 @@
 		<PackageReference Include="System.Management" Version="10.0.5" />
 	</ItemGroup>
 
+	<!-- 每次编译后把当前生成的 exe 快捷方式刷新到桌面，方便直接双击调试。
+	     设计时不执行；失败只告警，不影响编译结果。 -->
+	<Target Name="RefreshDesktopShortcut" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
+		<Exec
+			Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\tools\make-shortcut.ps1&quot; -ExePath &quot;$(TargetDir)$(TargetName).exe&quot;"
+			ContinueOnError="WarnAndContinue"
+			StandardOutputImportance="low" />
+	</Target>
+
 </Project>
