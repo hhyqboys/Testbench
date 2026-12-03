@@ -392,7 +392,7 @@
                                     Content="默认值"
                                     FontSize="11.5"
                                     Style="{StaticResource XGhostButton}"
-                                    ToolTip="按 ISMG1-12D20CD-A334FA 样本恢复：10.5 kW / 2000 rpm / 50 N·m / 20.8 A" />
+                                    ToolTip="按 ISMG1-12D20CD-A334FA 样本恢复：12.5 kW / 2000 rpm / 60 N·m / 20.8 A" />
                             </DockPanel>
 
                             <TextBlock
@@ -411,7 +411,7 @@
                                     <TextBox Margin="0,6,0,0" Style="{StaticResource XInput}" Text="{Binding RatedPowerKw, StringFormat={}{0:F2}, UpdateSourceTrigger=LostFocus}" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
-                                    <TextBlock Style="{StaticResource XCaption}" Text="额定转速 rpm" />
+                                    <TextBlock Style="{StaticResource XCaption}" Text="额定 / 最高转速 rpm" />
                                     <TextBox Margin="0,6,0,0" Style="{StaticResource XInput}" Text="{Binding RatedSpeedRpm, StringFormat={}{0:F0}, UpdateSourceTrigger=LostFocus}" />
                                 </StackPanel>
                             </Grid>

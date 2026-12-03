@@ -2007,13 +2007,13 @@ namespace Testbench.ViewModels
         private void ResetMotorDefaults()
         {
             MotorModel = MotorConfig.DefaultModel;
-            RatedPowerKw = 10.5;
+            RatedPowerKw = 12.5;
             RatedSpeedRpm = 2000;
-            RatedTorqueNm = 50;
+            RatedTorqueNm = 60;
             Config.Motor.RatedCurrentA = 20.8;
             OnPropertyChanged(nameof(MotorSummary));
             SaveConfig();
-            Status("电机参数已恢复默认：ISMG1-12D20CD-A334FA / 10.5 kW / 2000 rpm / 50 N·m / 20.8 A。", OkBrush);
+            Status("电机参数已恢复默认：ISMG1-12D20CD-A334FA / 12.5 kW / 2000 rpm / 60 N·m / 20.8 A。", OkBrush);
         }
 
         private void SaveConfig()

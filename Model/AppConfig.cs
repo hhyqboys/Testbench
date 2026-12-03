@@ -115,9 +115,9 @@ namespace Testbench.Model
                 if (legacyMotor || string.IsNullOrWhiteSpace(Motor.Model))
                 {
                     Motor.Model = "ISMG1-12D20CD-A334FA";
-                    Motor.RatedPowerKw = 10.5;
+                    Motor.RatedPowerKw = 12.5;
                     Motor.RatedSpeedRpm = 2000;
-                    Motor.RatedTorqueNm = 50;
+                    Motor.RatedTorqueNm = 60;
                     Motor.RatedCurrentA = 20.8;
                 }
 
@@ -187,6 +187,16 @@ namespace Testbench.Model
                 ConfigVersion = 7;
             }
 
+            // v9：现场电机按实测规格统一更正为 12.5 kW / 2000 rpm / 60 N·m。
+            //   旧默认 10.5 kW / 50 N·m 会让转矩百分比换算偏大（60 N·m 的 100% 被当成 50 N·m 下发）。
+            if (ConfigVersion < 9)
+            {
+                Motor.RatedPowerKw = 12.5;
+                Motor.RatedSpeedRpm = 2000;
+                Motor.RatedTorqueNm = 60;
+                ConfigVersion = 9;
+            }
+
             if (Work.TargetSpeedKmh < 0 || Work.TargetSpeedKmh > 300) Work.TargetSpeedKmh = 30;
             if (Work.DragTorqueNm < 0 || Work.DragTorqueNm > 300) Work.DragTorqueNm = 2;
             if (Work.TorqueRampStepNm < 0 || Work.TorqueRampStepNm > 50) Work.TorqueRampStepNm = 0.5;
@@ -200,7 +210,7 @@ namespace Testbench.Model
             if (Drive.TimeoutMs < 50) Drive.TimeoutMs = 150;
             if (Drive.Retries < 0) Drive.Retries = 2;
             if (Motor.RatedSpeedRpm <= 0) Motor.RatedSpeedRpm = 2000;
-            if (Motor.RatedPowerKw <= 0) Motor.RatedPowerKw = 10.5;
+            if (Motor.RatedPowerKw <= 0) Motor.RatedPowerKw = 12.5;
             if (Motor.RatedTorqueNm < 0) Motor.RatedTorqueNm = 0;
             if (Safety.MaxSpeedKmh <= 0) Safety.MaxSpeedKmh = 120;
             if (Safety.DirectionSwitchSpeedRpm <= 0) Safety.DirectionSwitchSpeedRpm = 5;
@@ -264,13 +274,13 @@ namespace Testbench.Model
         public string Model { get; set; } = DefaultModel;
 
         /// <summary>电机额定功率 kW，用于由额定转矩换算机械功率。</summary>
-        public double RatedPowerKw { get; set; } = 10.5;
+        public double RatedPowerKw { get; set; } = 12.5;
 
         /// <summary>电机额定转速 rpm。</summary>
         public double RatedSpeedRpm { get; set; } = 2000.0;
 
         /// <summary>电机额定转矩 N·m；填 0 表示由额定功率 / 额定转速自动计算。</summary>
-        public double RatedTorqueNm { get; set; } = 50.0;
+        public double RatedTorqueNm { get; set; } = 60.0;
 
         /// <summary>额定电流 A（样本值，仅作参考）。</summary>
         public double RatedCurrentA { get; set; } = 20.8;
