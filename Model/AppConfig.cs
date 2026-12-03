@@ -132,6 +132,27 @@ namespace Testbench.Model
                 ConfigVersion = 4;
             }
 
+            // v5：按 SV630P 手册纠正给定地址。
+            //   速度给定 H31.09 = 0x3109（32 位，0.001 rpm，正负号即方向）
+            //   转矩给定 H31.11 = 0x310B（32 位，0.001%）
+            //   0x0602 是“速度指令选择”（4=通讯给定），不是方向寄存器，方向改用给定值正负号
+            //   H0d 组没有控制字，使能改由现场 DI 或 H31.00(0x3100) 的 VDI 位控制
+            if (ConfigVersion < 5)
+            {
+                if (Drive.SpeedSetRegister == 0x4604 || Drive.SpeedSetRegister == 0)
+                {
+                    Drive.SpeedSetRegister = 0x3109;
+                    Drive.SpeedSetIs32Bit = true;
+                    Drive.SpeedSetUnitRpm = 0.001;
+                }
+                if (Drive.TorqueSetRegister == 0x3111 || Drive.TorqueSetRegister == 0)
+                    Drive.TorqueSetRegister = 0x310B;
+                if (Drive.LegacyDirectionRegister == 0x0602) Drive.LegacyDirectionRegister = 0;
+                if (Drive.ControlWordRegister == 0x0D0B) Drive.ControlWordRegister = 0x3100;
+                if (string.IsNullOrWhiteSpace(Drive.EnableMode)) Drive.EnableMode = "DI";
+                ConfigVersion = 5;
+            }
+
             if (Work.TargetSpeedKmh < 0 || Work.TargetSpeedKmh > 300) Work.TargetSpeedKmh = 30;
             if (Work.DragTorqueNm < 0 || Work.DragTorqueNm > 300) Work.DragTorqueNm = 2;
             if (Work.TorqueRampStepNm < 0 || Work.TorqueRampStepNm > 50) Work.TorqueRampStepNm = 0.5;
@@ -140,6 +161,7 @@ namespace Testbench.Model
             if (Roller.DiameterMm < 20 || Roller.DiameterMm > 2000) Roller.DiameterMm = 250;
             if (Serial.Baudrate <= 0) Serial.Baudrate = 57600;
             if (Drive.SlaveId < 1 || Drive.SlaveId > 247) Drive.SlaveId = 1;
+            if (Drive.VdiEnableParamRegister <= 0) Drive.VdiEnableParamRegister = 0x0C09;
             if (Drive.PollIntervalMs < 50) Drive.PollIntervalMs = 200;
             if (Drive.TimeoutMs < 50) Drive.TimeoutMs = 150;
             if (Drive.Retries < 0) Drive.Retries = 2;
@@ -224,17 +246,29 @@ namespace Testbench.Model
     {
         public int SlaveId { get; set; } = 1;
 
-        // ---------- 控制字（使能 / 方向），沿用现有已验证可用地址 0x0D0B ----------
-        public int ControlWordRegister { get; set; } = 0x0D0B;
-        public int EnableBitMask { get; set; } = 0x0001;
-        public int ForwardBitMask { get; set; } = 0x0010;
-        public int ReverseBitMask { get; set; } = 0x0020;
+        // ---------- 使能 ----------
+        // 驱动器没有“控制字”这种寄存器（H0d 组只有软件复位/故障复位/急停等）。
+        // 使能只能走两条路：
+        //   DI  —— 现场物理 S-ON 开关给使能，程序只下发速度/转矩给定（默认，不改驱动器参数）；
+        //   VDI —— 通信给定虚拟 DI：需先 H0C.09=1、H17.xx=1（伺服使能）、断电重启，
+        //          之后程序写 H31.00（0x3100）的对应 bit 才能启停。
+        public string EnableMode { get; set; } = "DI";
+        /// <summary>VDI 模式下“伺服使能”对应的位掩码，bit0 = VDI1。</summary>
+        public int VdiEnableBit { get; set; } = 0x0001;
 
-        // ---------- 速度给定（沿用现有地址 0x4604，单位 rpm） ----------
-        public int SpeedSetRegister { get; set; } = 0x4604;
-        public bool SpeedSetIs32Bit { get; set; } = false;
+        /// <summary>H0C.09 通信 VDI 使能（1=使能）。通讯使能前必须先置 1，且驱动器需断电重启。</summary>
+        public int VdiEnableParamRegister { get; set; } = 0x0C09;
+        /// <summary>VDI 模式下的通讯给定 VDI 寄存器 H31.00。</summary>
+        public int ControlWordRegister { get; set; } = 0x3100;
+
+        // ---------- 速度给定 H31.09 通讯给定速度指令（32 位，0.001 rpm，正负号即方向） ----------
+        public int SpeedSetRegister { get; set; } = 0x3109;
+        public bool SpeedSetIs32Bit { get; set; } = true;
         /// <summary>每个计数对应的转速 rpm。</summary>
-        public double SpeedSetUnitRpm { get; set; } = 1.0;
+        public double SpeedSetUnitRpm { get; set; } = 0.001;
+        /// <summary>速度指令选择 H06.02，需要写 4（通讯给定）。</summary>
+        public int SpeedSourceRegister { get; set; } = 0x0602;
+        public int SpeedSourceCommValue { get; set; } = 4;
 
         // ---------- 实时反馈 ----------
         /// <summary>反馈寄存器块起始地址，默认 H0B.00（实际电机转速）。</summary>
@@ -253,8 +287,8 @@ namespace Testbench.Model
         public bool TorqueFeedbackIs32Bit { get; set; } = false;
 
         // ---------- 转矩给定（被拖行模式） ----------
-        /// <summary>转矩给定寄存器，默认 H31.11（通信给定转矩指令，32 位，0.001%）。</summary>
-        public int TorqueSetRegister { get; set; } = 0x3111;
+        /// <summary>转矩给定寄存器 H31.11 通讯给定转矩指令（32 位，0.001%）。</summary>
+        public int TorqueSetRegister { get; set; } = 0x310B;
         public bool TorqueSetIs32Bit { get; set; } = true;
         /// <summary>每个计数对应的百分比（0.001% 分辨率时填 1000）。</summary>
         public double TorqueSetUnitPercent { get; set; } = 1000.0;
@@ -272,8 +306,8 @@ namespace Testbench.Model
         public int SpeedLimitPositiveRegister { get; set; } = 0x0713; // H07.19 转矩模式正向速度限制
         public int SpeedLimitNegativeRegister { get; set; } = 0x0714; // H07.20 转矩模式负向速度限制
 
-        /// <summary>方向寄存器（沿用现有 0x0602 写法）；填 0 表示不写。</summary>
-        public int LegacyDirectionRegister { get; set; } = 0x0602;
+        /// <summary>方向寄存器：SV630P 没有这种寄存器（0x0602 是速度指令选择），方向用给定值的正负号表示，故默认 0=不写。</summary>
+        public int LegacyDirectionRegister { get; set; } = 0;
         public int ForwardDirectionValue { get; set; } = 0;
         public int ReverseDirectionValue { get; set; } = 1;
 

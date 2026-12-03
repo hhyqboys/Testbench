@@ -899,6 +899,8 @@ namespace Testbench.ViewModels
                     DragTorqueNm, DragTorquePercent, TorqueRampStepNm, TorqueRampIntervalMs, Simulation);
             }
 
+            bool vdiMode = string.Equals(Config.Drive.EnableMode, "VDI", StringComparison.OrdinalIgnoreCase);
+
             if (!Simulation)
             {
                 bool ok = await WriteControlWordAsync(CancellationToken.None);
@@ -908,11 +910,21 @@ namespace Testbench.ViewModels
                     Status($"使能指令下发失败：{_serial.LastError}", ErrorBrush);
                     return;
                 }
+
+                // 通讯成功 ≠ 电机通电。读回 H0b.01/H0b.02 与 H0C.09，确认驱动器真的励磁。
+                string? warn = await VerifyServoEnergizedAsync(vdiMode);
+                if (warn != null)
+                {
+                    Status(warn, WarnBrush);
+                    return;
+                }
             }
 
+            string tail = vdiMode ? "。" : "；使能由现场 DI 开关控制（S-ON 需闭合）。";
+
             Status(Mode == RunMode.Towing
-                ? $"使能成功：目标 {TargetSpeedKmh:F1} km/h（{TargetSpeedRpm:F0} rpm）。"
-                : $"使能成功：被拖行模式，阻力矩 {DragTorqueNm:F1} N·m。", OkBrush);
+                ? $"使能成功：目标 {TargetSpeedKmh:F1} km/h（{TargetSpeedRpm:F0} rpm）{tail}"
+                : $"使能成功：被拖行模式，阻力矩 {DragTorqueNm:F1} N·m{tail}", OkBrush);
         }
 
         /// <summary>
@@ -1142,15 +1154,65 @@ namespace Testbench.ViewModels
         }
 
         // ==================== 寄存器写入 ====================
+        /// <summary>
+        /// 使能自检：通讯成功不代表电机通电。读 H0C.09 与 H0b.01/H0b.02，
+        /// 判断驱动器是否真的励磁。返回 null 表示正常，否则返回给用户看的告警文本。
+        /// </summary>
+        private async Task<string?> VerifyServoEnergizedAsync(bool vdiMode)
+        {
+            try
+            {
+                if (vdiMode)
+                {
+                    var vdi = await _serial.ReadHoldingRegistersAsync((ushort)Config.Drive.VdiEnableParamRegister, 1);
+                    if (vdi != null && vdi.Length > 0 && vdi[0] == 0)
+                    {
+                        Log.Warning("使能自检：H0C.09=0，通信 VDI 未使能");
+                        return "使能位已写 H31.00，但驱动器 H0C.09=0（通信VDI未使能），VDI 不会生效："
+                               + "请把 H0C.09 置 1（H17.00=1 定义 VDI1=伺服使能）后给驱动器断电重启。";
+                    }
+                }
+
+                await Task.Delay(400);
+
+                var regs = await _serial.ReadHoldingRegistersAsync((ushort)Config.Drive.FeedbackStartRegister, 3);
+                if (regs == null || regs.Length < 3) return null;
+
+                int speedCmd = unchecked((short)regs[1]);
+                double torqueCmd = unchecked((short)regs[2]) * 0.1;
+                Log.Information("使能自检：H0b.01 速度指令 {Speed} rpm，H0b.02 内部转矩指令 {Torque:F1}%",
+                    speedCmd, torqueCmd);
+
+                const string vdiHint = "（H0C.09 属“停机更改”，改完需给驱动器断电重启才生效；也可改用现场 S-ON 硬线使能）";
+                const string diHint = "，请确认现场 S-ON 已闭合、主回路已上电";
+
+                if (Mode == RunMode.Dragging && Math.Abs(DragTorquePercent) > 0.05 && Math.Abs(torqueCmd) < 0.05)
+                {
+                    return "驱动器未励磁：H0b.02 内部转矩指令仍为 0，电机没有加力" + (vdiMode ? vdiHint : diHint) + "。";
+                }
+
+                if (Mode == RunMode.Towing && Math.Abs(TargetSpeedRpm) > 1 && Math.Abs(speedCmd) < 1)
+                {
+                    return "驱动器未励磁：H0b.01 速度指令仍为 0，电机不会转" + (vdiMode ? vdiHint : diHint) + "。";
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "使能自检读取状态失败");
+            }
+
+            return null;
+        }
+
         private async Task<bool> WriteControlWordAsync(CancellationToken ct)
         {
+            // 物理 DI 使能：驱动器 S-ON 由现场开关给定，程序不参与启停，这里视为成功。
+            if (!string.Equals(Config.Drive.EnableMode, "VDI", StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            // 通讯 VDI 使能：只置 H31.00 里“伺服使能”对应的那一位，其余位保持 0。
             int value = 0;
-            if (IsEnabled && !_tripped)
-            {
-                value |= Config.Drive.EnableBitMask;
-                if (_direction == 1) value |= Config.Drive.ForwardBitMask;
-                else if (_direction == 2) value |= Config.Drive.ReverseBitMask;
-            }
+            if (IsEnabled && !_tripped) value |= Config.Drive.VdiEnableBit;
 
             return await WriteRegisterAsync(Config.Drive.ControlWordRegister, (ushort)value, ct);
         }
@@ -1161,8 +1223,14 @@ namespace Testbench.ViewModels
                 Config.Drive.SpeedSetIs32Bit, Config.Drive.SpeedSetUnitRpm, ct);
         }
 
-        private Task<bool> WriteSpeedCommandAsync(CancellationToken ct) =>
-            WriteSpeedSetAsync(_speedOverrideActive ? 0 : TargetSpeedRpm, ct);
+        private Task<bool> WriteSpeedCommandAsync(CancellationToken ct)
+        {
+            double rpm = _speedOverrideActive ? 0 : TargetSpeedRpm;
+            // SV630P 的正反转由速度给定的正负号决定，没有独立的方向寄存器。
+            if (_direction == 2) rpm = -Math.Abs(rpm);
+            else if (_direction == 1) rpm = Math.Abs(rpm);
+            return WriteSpeedSetAsync(rpm, ct);
+        }
 
         /// <summary>
         /// 阻力矩阶梯：每个周期把实际下发值朝目标转矩挪一个步长。
@@ -1322,6 +1390,7 @@ namespace Testbench.ViewModels
             if (!Config.Drive.AutoSwitchMode || Simulation) return;
 
             await WriteRegisterAsync(Config.Drive.ControlModeRegister, (ushort)Config.Drive.SpeedModeValue, ct);
+            await WriteRegisterAsync(Config.Drive.SpeedSourceRegister, (ushort)Config.Drive.SpeedSourceCommValue, ct);
         }
 
         private async Task EnterTorqueModeAsync(CancellationToken ct)
