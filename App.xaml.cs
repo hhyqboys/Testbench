@@ -48,6 +48,20 @@ namespace Testbench
 
         protected override void OnStartup(StartupEventArgs e)
         {
+            // 部分工控机 / 远程桌面下 WPF 硬件加速会让整窗白屏，
+            // 配置里打开 Ui.SoftwareRendering 即可强制软件渲染（必须在建窗之前设置）。
+            try
+            {
+                bool forceSoftware = Model.AppConfig.Load().Ui.SoftwareRendering
+                                     || SystemParameters.IsRemoteSession;
+
+                if (forceSoftware)
+                {
+                    System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+                }
+            }
+            catch { }
+
 
             // 获取 LocalApplicationData 路径并构建日志目录
             string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);

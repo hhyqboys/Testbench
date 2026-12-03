@@ -79,6 +79,16 @@ dotnet build Testbench.sln -c Release
 - 被测转速接近 0 时（默认 < 1 rpm）按正向施加，避免零点附近抖动；
 - 每周期都重写转矩给定与控制字，兼作通讯心跳。
 
+#### 转矩阶梯（软加载）
+
+阻力矩不阶跃下发，而是按固定节奏一点点逼近目标，避免皮带/轮胎瞬间被猛拽、也避免驱动器转矩冲击：
+
+- `Work.TorqueRampStepNm`：每步变化量，默认 **0.5 N·m**；设为 0 则关闭阶梯、直接阶跃到目标；
+- `Work.TorqueRampIntervalMs`：每一步的间隔，默认 **500 ms**（允许 100–5000 ms）；
+- 使能后从 0 开始按 0.5 N·m / 500 ms 爬升，直到目标值；中途改小目标会自动**反向递减**，同样每 500 ms 一步；
+- 点"停止"或去使能时给定立即归零并复位阶梯，下次使能重新从 0 爬升；
+- 界面上"工况设定"里的"转矩阶梯（每 500 ms 步进）"就是步长输入；KPI 转矩卡片的副标题显示**实际给定**（如"给定 -3.0 N·m（-6%）"），可与曲线上的转矩%对照看爬坡过程。
+
 ### 4.3 正反转切换（零速互锁）
 
 运行中点击"反转"（或"正转"）时，不再需要先手动点"停止"：
@@ -182,7 +192,8 @@ P_{\text{kW}} = \frac{T_{\text{N·m}} \cdot n_{\text{rpm}} \cdot 2\pi}{60 \times
 {
   "Serial":  { "PortName": "COM3", "Baudrate": 57600, "DataBits": 8, "StopBits": 1 },
   "Roller":  { "DiameterMm": 250.0 },
-  "Work":    { "Mode": "Towing", "TargetSpeedKmh": 30.0, "DragTorqueNm": 2.0 },
+  "Work":    { "Mode": "Towing", "TargetSpeedKmh": 30.0, "DragTorqueNm": 2.0,
+               "TorqueRampStepNm": 0.5, "TorqueRampIntervalMs": 500 },
   "Motor":   { "RatedPowerKw": 1.0, "RatedSpeedRpm": 3000.0, "RatedTorqueNm": 0.0 },
   "Drive":   {
     "SlaveId": 1,
@@ -199,11 +210,13 @@ P_{\text{kW}} = \frac{T_{\text{N·m}} \cdot n_{\text{rpm}} \cdot 2\pi}{60 \times
   },
   "Safety":  { "MaxSpeedKmh": 120.0, "DragTorqueSign": -1, "DragZeroSpeedRpm": 1.0,
                "DirectionSwitchSpeedRpm": 5.0, "DirectionSwitchTimeoutMs": 15000 },
-  "Ui":      { "ControlFramesOnly": true, "Simulation": false }
+  "Ui":      { "ControlFramesOnly": true, "Simulation": false, "SoftwareRendering": false }
 }
 ```
 
 `Ui.Simulation = true` 时进入模拟数据模式，不接设备也能演示界面与曲线。
+
+`Ui.SoftwareRendering = true` 时强制 WPF 软件渲染。**现场若出现整窗白屏**（界面框架在、内容全白、进程不卡），基本是本机显卡驱动 / 远程桌面下的硬件加速问题：把这项改成 `true` 重启即可，代价只是绘图稍慢。远程桌面会话（`SystemParameters.IsRemoteSession`）启动时程序会自动切到软件渲染，无需手动配置。
 
 `Work` 段保存工况：运行模式（`Towing` / `Dragging`）、目标线速度、阻力矩。写入时机为：点"应用设定"、切换运行模式、关闭程序；启动时按该段恢复界面，两个模式的设定值各自独立保留、互不覆盖。滚筒直径、电机额定参数同样随配置保存。
 
@@ -213,7 +226,7 @@ P_{\text{kW}} = \frac{T_{\text{N·m}} \cdot n_{\text{rpm}} \cdot 2\pi}{60 \times
 2. 点"连接"，看报文区是否出现正常应答；若全超时，先排查接线（A/B 反接、终端电阻、共地）。
 3. 点"读取测试"，确认能在反馈块读到非零转速 —— 手动盘车时转速应变化。
 4. 拖行模式：设定 10 km/h 小值先试，确认转向与速度跟随；方向不对就点"反转"或改控制字方向位掩码。
-5. 被拖行模式：先给 1~2 N·m 小阻力矩，确认电机输出方向与车轮拖动方向相反；再逐步加大。
+5. 被拖行模式：先给 1~2 N·m 小阻力矩，确认电机输出方向与车轮拖动方向相反；再逐步加大。阻力矩默认按 0.5 N·m / 500 ms 阶梯上爬，观察 KPI 副标题"给定 x N·m"是否逐级变化；若驱动器明显跟不上或需要阶跃，把步长设 0 或把间隔调小。
 6. 若转矩显示恒为 0 或数值明显偏大，检查 `TorqueFeedbackIndex / TorqueFeedbackScale`（默认按 H0B.02，0.1% 分辨率）。
 7. 超速保护默认 120 km/h，台架限速更低时改 `Safety.MaxSpeedKmh`。
 8. 换向不需要先按"停止"：运行中点"反转"会自动减速到 0 再换向。若现场停车太慢导致换向超时，先确认驱动器减速时间参数（速度给定写 0 后的实际减速斜坡），必要时把 `Safety.DirectionSwitchTimeoutMs` 调大；若低速抖动导致迟迟判不到停转，把 `DirectionSwitchSpeedRpm` 适当调大（如 10）。

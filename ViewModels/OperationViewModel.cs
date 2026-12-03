@@ -232,6 +232,47 @@ namespace Testbench.ViewModels
 
         public double DragTorquePercent => RollerMath.NmToPercent(DragTorqueNm, EffectiveRatedTorqueNm);
 
+        // ---------- 阻力矩阶梯（斜坡给定） ----------
+        private readonly object _torqueRampLock = new();
+        private double _torqueCmdPercent;
+        private long _lastTorqueStepTick;
+
+        private double _torqueRampStepNm = 0.5;
+
+        /// <summary>每个阶梯周期的步进量（N·m）；0 表示不做阶梯，直接阶跃到目标。</summary>
+        public double TorqueRampStepNm
+        {
+            get => _torqueRampStepNm;
+            set
+            {
+                if (SetField(ref _torqueRampStepNm, Math.Round(value, 2)))
+                {
+                    Config.Work.TorqueRampStepNm = _torqueRampStepNm;
+                    OnPropertyChanged(nameof(TorqueRampHint));
+                }
+            }
+        }
+
+        /// <summary>阶梯周期，单位 ms。</summary>
+        public int TorqueRampIntervalMs => Math.Max(50, Config.Work.TorqueRampIntervalMs);
+
+        public string TorqueRampHint => _torqueRampStepNm <= 0.001
+            ? "已关闭阶梯：阻力矩会直接阶跃到目标值"
+            : $"每 {TorqueRampIntervalMs} ms 变化 {_torqueRampStepNm:F2} N·m，逐步逼近目标阻力矩";
+
+        public string TorqueRampTitle => $"转矩阶梯（每 {TorqueRampIntervalMs} ms 步进）";
+
+        /// <summary>当前实际下发的转矩百分比给定（阶梯中间值）。</summary>
+        public double TorqueCommandPercent
+        {
+            get { lock (_torqueRampLock) { return _torqueCmdPercent; } }
+        }
+
+        /// <summary>当前转矩给定（N·m，带方向）。</summary>
+        public double TorqueCommandNm => RollerMath.PercentToNm(TorqueCommandPercent, EffectiveRatedTorqueNm);
+
+        public string TorqueCommandText => $"给定 {TorqueCommandNm:F1} N·m（{TorqueCommandPercent:F0}%）";
+
         /// <summary>实际参与换算的额定转矩（额定转矩填 0 时由功率 / 转速自动求取）。</summary>
         public double EffectiveRatedTorqueNm => Config.Motor.EffectiveRatedTorqueNm;
 
@@ -495,6 +536,7 @@ namespace Testbench.ViewModels
             _mode = Config.Work.Mode;
             _targetSpeedKmh = Config.Work.TargetSpeedKmh;
             _dragTorqueNm = Config.Work.DragTorqueNm;
+            _torqueRampStepNm = Config.Work.TorqueRampStepNm;
             _ratedPowerKw = Config.Motor.RatedPowerKw;
             _motorModel = Config.Motor.Model;
             _ratedSpeedRpm = Config.Motor.RatedSpeedRpm;
@@ -673,10 +715,12 @@ namespace Testbench.ViewModels
 
                         if (Mode == RunMode.Dragging)
                         {
+                            StepTorqueRamp(true);
                             await WriteTorqueCommandAsync(ct);
                         }
                         else if (_tick % 3 == 0 && !_switchingDirection)
                         {
+                            StepTorqueRamp(false);
                             await WriteSpeedCommandAsync(ct);
                         }
 
@@ -1027,9 +1071,13 @@ namespace Testbench.ViewModels
                 if (!Simulation && IsEnabled) await WriteTorqueCommandAsync(CancellationToken.None);
 
                 bool overRated = Math.Abs(DragTorquePercent) > 100.0;
+                string rampNote = TorqueRampStepNm <= 0.001
+                    ? "直接阶跃"
+                    : $"按 {TorqueRampStepNm:F2} N·m / {TorqueRampIntervalMs} ms 阶梯逼近";
+
                 Status(overRated
-                    ? $"已应用阻力矩 {DragTorqueNm:F1} N·m（{DragTorquePercent:F0}%），已超过额定转矩，请核对电机额定功率 / 转速。"
-                    : $"已应用阻力矩：{DragTorqueNm:F1} N·m = {DragTorquePercent:F1}%。",
+                    ? $"目标阻力矩 {DragTorqueNm:F1} N·m（{DragTorquePercent:F0}%，已超额定），{rampNote}。"
+                    : $"目标阻力矩 {DragTorqueNm:F1} N·m = {DragTorquePercent:F1}%，{rampNote}。",
                     overRated ? WarnBrush : OkBrush);
             }
 
@@ -1086,26 +1134,103 @@ namespace Testbench.ViewModels
         private Task<bool> WriteSpeedCommandAsync(CancellationToken ct) =>
             WriteSpeedSetAsync(_speedOverrideActive ? 0 : TargetSpeedRpm, ct);
 
-        private async Task<bool> WriteTorqueCommandAsync(CancellationToken ct, bool forceZero = false)
+        /// <summary>
+        /// 阻力矩阶梯：每个周期把实际下发值朝目标转矩挪一个步长。
+        /// 目标方向随滚筒实际转向自动取反；enabled=false 时归零，下次使能从 0 开始爬坡。
+        /// </summary>
+        private void StepTorqueRamp(bool enabled)
         {
-            double percent = 0;
+            bool changed = false;
 
-            if (!forceZero)
+            lock (_torqueRampLock)
             {
-                double magnitude = Math.Abs(DragTorquePercent);
-                double sign;
-
-                if (Math.Abs(ActualSpeedRpm) < Config.Safety.DragZeroSpeedRpm)
+                if (!enabled)
                 {
-                    sign = Config.Safety.DragTorqueSign;
+                    if (Math.Abs(_torqueCmdPercent) > 0.0001)
+                    {
+                        _torqueCmdPercent = 0;
+                        changed = true;
+                    }
+                    _lastTorqueStepTick = 0;
                 }
                 else
                 {
-                    sign = Math.Sign(ActualSpeedRpm) * Config.Safety.DragTorqueSign;
-                }
+                    double magnitude = Math.Abs(DragTorquePercent);
+                    double sign = Math.Abs(ActualSpeedRpm) < Config.Safety.DragZeroSpeedRpm
+                        ? Config.Safety.DragTorqueSign
+                        : Math.Sign(ActualSpeedRpm) * Config.Safety.DragTorqueSign;
+                    double target = Math.Clamp(magnitude * sign, -300.0, 300.0);
 
-                percent = magnitude * sign;
-                percent = Math.Clamp(percent, -300.0, 300.0);
+                    if (_torqueRampStepNm <= 0.001)
+                    {
+                        // 关闭阶梯：直接阶跃
+                        if (Math.Abs(target - _torqueCmdPercent) > 0.0001)
+                        {
+                            _torqueCmdPercent = target;
+                            changed = true;
+                        }
+                        _lastTorqueStepTick = 0;
+                    }
+                    else
+                    {
+                        double stepPercent = RollerMath.NmToPercent(_torqueRampStepNm, EffectiveRatedTorqueNm);
+                        if (stepPercent <= 0.0001) stepPercent = 1.0;
+
+                        long now = Environment.TickCount64;
+                        if (_lastTorqueStepTick == 0 || now - _lastTorqueStepTick >= TorqueRampIntervalMs)
+                        {
+                            _lastTorqueStepTick = now;
+
+                            double diff = target - _torqueCmdPercent;
+                            if (Math.Abs(diff) <= stepPercent)
+                            {
+                                _torqueCmdPercent = target;
+                            }
+                            else
+                            {
+                                _torqueCmdPercent += Math.Sign(diff) * stepPercent;
+                            }
+                            changed = true;
+                        }
+                    }
+                }
+            }
+
+            if (changed)
+            {
+                OnPropertyChanged(nameof(TorqueCommandPercent));
+                OnPropertyChanged(nameof(TorqueCommandNm));
+                OnPropertyChanged(nameof(TorqueCommandText));
+            }
+        }
+
+        private void ResetTorqueRamp()
+        {
+            lock (_torqueRampLock)
+            {
+                _torqueCmdPercent = 0;
+                _lastTorqueStepTick = 0;
+            }
+            OnPropertyChanged(nameof(TorqueCommandPercent));
+            OnPropertyChanged(nameof(TorqueCommandNm));
+            OnPropertyChanged(nameof(TorqueCommandText));
+        }
+
+        private async Task<bool> WriteTorqueCommandAsync(CancellationToken ct, bool forceZero = false)
+        {
+            double percent;
+
+            if (forceZero)
+            {
+                ResetTorqueRamp();
+                percent = 0;
+            }
+            else
+            {
+                lock (_torqueRampLock)
+                {
+                    percent = Math.Clamp(_torqueCmdPercent, -300.0, 300.0);
+                }
             }
 
             return await WriteScaledAsync(Config.Drive.TorqueSetRegister, percent,
@@ -1176,8 +1301,10 @@ namespace Testbench.ViewModels
                 else
                 {
                     targetRpm = IsEnabled ? 950 + 60 * Math.Sin(_simPhase * 0.7) : 0;
-                    double magnitude = Math.Abs(DragTorquePercent);
-                    targetTorquePercent = IsEnabled ? (targetRpm >= 0 ? -magnitude : magnitude) : 0;
+
+                    // 模拟模式下也走同一个阶梯，便于演示爬坡过程
+                    StepTorqueRamp(IsEnabled);
+                    targetTorquePercent = IsEnabled ? TorqueCommandPercent : 0;
                 }
 
                 double noise = (_random.NextDouble() - 0.5) * (IsEnabled ? 4 : 0);
@@ -1376,7 +1503,9 @@ namespace Testbench.ViewModels
         {
             TargetSpeedKmh = 30;
             DragTorqueNm = 2;
+            TorqueRampStepNm = 0.5;
             RollerDiameterMm = 250;
+            ResetTorqueRamp();
 
             if (IsEnabled)
             {
@@ -1407,6 +1536,7 @@ namespace Testbench.ViewModels
             Config.Work.Mode = Mode;
             Config.Work.TargetSpeedKmh = TargetSpeedKmh;
             Config.Work.DragTorqueNm = DragTorqueNm;
+            Config.Work.TorqueRampStepNm = TorqueRampStepNm;
             Config.Motor.Model = MotorModel;
             Config.Roller.DiameterMm = RollerDiameterMm;
             Config.Ui.ControlFramesOnly = ControlFramesOnly;

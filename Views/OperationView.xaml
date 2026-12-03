@@ -247,6 +247,7 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <TextBox
+                                        AutomationProperties.AutomationId="TxtDragTorque"
                                         Style="{StaticResource XInput}"
                                         Text="{Binding DragTorqueNm, StringFormat={}{0:F1}, UpdateSourceTrigger=LostFocus}" />
                                     <TextBlock
@@ -261,6 +262,34 @@
                                     Margin="0,6,0,0"
                                     Style="{StaticResource XHint}"
                                     Text="{Binding DragTorquePercent, StringFormat=对应额定转矩 {0:F1}%，方向随滚筒转向自动反向}" />
+
+                                <!--  阻力矩阶梯：每 N ms 走一个步长，避免阶跃冲击  -->
+                                <TextBlock
+                                    Margin="0,10,0,0"
+                                    Style="{StaticResource XCaption}"
+                                    Text="{Binding TorqueRampTitle}" />
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox
+                                        AutomationProperties.AutomationId="TxtTorqueRampStep"
+                                        Style="{StaticResource XInput}"
+                                        Text="{Binding TorqueRampStepNm, StringFormat={}{0:F2}, UpdateSourceTrigger=LostFocus}" />
+                                    <TextBlock
+                                        Grid.Column="1"
+                                        Margin="8,0,0,0"
+                                        VerticalAlignment="Center"
+                                        FontSize="13"
+                                        Foreground="{StaticResource Brush.SubText}"
+                                        Text="N·m / 步" />
+                                </Grid>
+                                <TextBlock
+                                    Margin="0,6,0,0"
+                                    Style="{StaticResource XHint}"
+                                    Text="{Binding TorqueRampHint}"
+                                    TextWrapping="Wrap" />
                             </StackPanel>
 
                             <Border
@@ -567,7 +596,7 @@
                             <TextBlock
                                 Margin="0,4,0,0"
                                 Style="{StaticResource XHint}"
-                                Text="{Binding ActualTorquePercent, StringFormat=额定 {0:F1} %}" />
+                                Text="{Binding TorqueCommandText}" />
                         </StackPanel>
                     </Border>
 

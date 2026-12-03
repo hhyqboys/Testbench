@@ -126,6 +126,8 @@ namespace Testbench.Model
 
             if (Work.TargetSpeedKmh < 0 || Work.TargetSpeedKmh > 300) Work.TargetSpeedKmh = 30;
             if (Work.DragTorqueNm < 0 || Work.DragTorqueNm > 300) Work.DragTorqueNm = 2;
+            if (Work.TorqueRampStepNm < 0 || Work.TorqueRampStepNm > 50) Work.TorqueRampStepNm = 0.5;
+            if (Work.TorqueRampIntervalMs < 100 || Work.TorqueRampIntervalMs > 5000) Work.TorqueRampIntervalMs = 500;
 
             if (Roller.DiameterMm < 20 || Roller.DiameterMm > 2000) Roller.DiameterMm = 250;
             if (Serial.Baudrate <= 0) Serial.Baudrate = 57600;
@@ -170,6 +172,12 @@ namespace Testbench.Model
 
         /// <summary>被拖行模式的阻力矩，单位 N·m。</summary>
         public double DragTorqueNm { get; set; } = 2.0;
+
+        /// <summary>阻力矩阶梯步长，单位 N·m；每个阶梯周期变化这么多，0 表示不做阶梯、直接阶跃。</summary>
+        public double TorqueRampStepNm { get; set; } = 0.5;
+
+        /// <summary>阻力矩阶梯周期，单位 ms（默认 500）。</summary>
+        public int TorqueRampIntervalMs { get; set; } = 500;
     }
 
     public class MotorConfig
@@ -292,6 +300,13 @@ namespace Testbench.Model
         /// <summary>仅显示控制报文（隐藏轮询帧）。</summary>
         public bool ControlFramesOnly { get; set; } = true;
         public bool Simulation { get; set; } = false;
+
+        /// <summary>
+        /// 强制软件渲染。部分工控机 / 远程桌面下 WPF 硬件加速会整窗白屏，
+        /// 把这里改成 true 重启即可绕过（绘图变慢一点，但界面正常）。
+        /// </summary>
+        public bool SoftwareRendering { get; set; } = false;
+
         public double WindowWidth { get; set; } = 1320;
         public double WindowHeight { get; set; } = 860;
     }
