@@ -251,6 +251,28 @@ namespace Testbench.ViewModels
         /// <summary>最近一次读到的母线电压（V）。</summary>
         public string BusVoltageText => _busVoltageVolts > 1 ? $"{_busVoltageVolts:F0} V" : "—";
 
+        /// <summary>
+        /// 母线过压软保护阈值（V）。被拖行回馈工况下，母线顶到该值先把转矩给定压到 0，
+        /// 回落到阈值 -20 V 以下才恢复出力。驱动器 Er.400 的硬件判据是 760 V，不可改。
+        /// </summary>
+        public double BusOverVoltageVolt
+        {
+            get => Config.Safety.BusOverVoltageVolt;
+            set
+            {
+                double v = Math.Round(value);
+                if (v < 600) v = 600;
+                if (v > 760) v = 760;
+                if (Math.Abs(Config.Safety.BusOverVoltageVolt - v) < 0.01) return;
+
+                Config.Safety.BusOverVoltageVolt = v;
+                OnPropertyChanged();
+                Log.Information("母线过压软保护阈值改为 {V:F0} V", v);
+                CheckBusVoltage();
+                SaveConfig();
+            }
+        }
+
         // ==================== 电机实时监测（驱动器内部量） ====================
         private double _monCurrentA;
         private int _monTempC;

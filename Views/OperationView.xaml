@@ -290,6 +290,34 @@
                                     Style="{StaticResource XHint}"
                                     Text="{Binding TorqueRampHint}"
                                     TextWrapping="Wrap" />
+
+                                <!--  母线过压软保护：被拖行回馈时先把转矩压到 0，别等驱动器跳 Er.400  -->
+                                <TextBlock
+                                    Margin="0,12,0,0"
+                                    Style="{StaticResource XCaption}"
+                                    Text="母线过压保护阈值 V" />
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox
+                                        AutomationProperties.AutomationId="TxtBusOverVolt"
+                                        Style="{StaticResource XInput}"
+                                        Text="{Binding BusOverVoltageVolt, StringFormat={}{0:F0}, UpdateSourceTrigger=LostFocus}" />
+                                    <TextBlock
+                                        Grid.Column="1"
+                                        Margin="8,0,0,0"
+                                        VerticalAlignment="Center"
+                                        FontSize="13"
+                                        Foreground="{StaticResource Brush.SubText}"
+                                        Text="V" />
+                                </Grid>
+                                <TextBlock
+                                    Margin="0,6,0,0"
+                                    Style="{StaticResource XHint}"
+                                    Text="到达阈值先把转矩给定压到 0，回落到阈值 -20 V 以下自动恢复。驱动器硬件判据固定 760 V，改不了。"
+                                    TextWrapping="Wrap" />
                             </StackPanel>
 
                             <Border
