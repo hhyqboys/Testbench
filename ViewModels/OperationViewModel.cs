@@ -251,6 +251,35 @@ namespace Testbench.ViewModels
         /// <summary>最近一次读到的母线电压（V）。</summary>
         public string BusVoltageText => _busVoltageVolts > 1 ? $"{_busVoltageVolts:F0} V" : "—";
 
+        // ==================== 电机实时监测（驱动器内部量） ====================
+        private double _monCurrentA;
+        private int _monTempC;
+        private int _monLoadPercent;
+        private int _monDi;
+        private int _monDo;
+        private int _monFaultCode;
+        private int _monSpeedCmdRpm;
+        private int _monTick;
+
+        public string MonitorCurrentText => $"{_monCurrentA:F1} A";
+
+        public string MonitorTempText => _monTempC == 0 ? "—" : $"{_monTempC} ℃";
+
+        public string MonitorLoadText => $"{_monLoadPercent} %";
+
+        public string MonitorSpeedCmdText => $"{_monSpeedCmdRpm} rpm";
+
+        public string MonitorDiText => DiDoText(_monDi);
+
+        public string MonitorDoText => DiDoText(_monDo);
+
+        public string MonitorFaultText => _monFaultCode == 0 ? "无" : $"0x{_monFaultCode:X4}";
+
+        private static string DiDoText(int bits) => $"0x{bits & 0xFFFF:X4}";
+
+        private void SetMonitor(Action apply) => RunOnUi(apply);
+
+
         private double _torqueRampStepNm = 0.5;
 
         /// <summary>每个阶梯周期的步进量（N·m）；0 表示不做阶梯，直接阶跃到目标。</summary>
@@ -876,6 +905,116 @@ namespace Testbench.ViewModels
                     CheckBusVoltage();
                 }
             }
+
+            await PollMonitorAsync(ct);
+        }
+
+        /// <summary>
+        /// 电机实时监测：每次轮询只额外读 1 个寄存器，5 个槽位轮转（约 1 s 刷新一遍），
+        /// 不额外占满 57600 串口。失败不计入通讯成功率。
+        /// </summary>
+        private async Task PollMonitorAsync(CancellationToken ct)
+        {
+            // 速度指令 H0B-01 本来就在反馈块里（start+1），直接取，不额外读。
+            var regs = await _serial.ReadHoldingRegistersAsync(
+                (ushort)Config.Drive.FeedbackStartRegister, 3, ct);
+            if (regs is { Length: >= 3 })
+            {
+                int speedCmd = unchecked((short)regs[1]);
+                SetMonitor(() =>
+                {
+                    if (_monSpeedCmdRpm == speedCmd) return;
+                    _monSpeedCmdRpm = speedCmd;
+                    OnPropertyChanged(nameof(MonitorSpeedCmdText));
+                });
+            }
+
+            _monTick++;
+            switch (_monTick % 5)
+            {
+                case 0:
+                {
+                    var r = await _serial.ReadHoldingRegistersAsync(0x0B18, 1, ct); // H0B-24 相电流 0.1 A
+                    if (r is { Length: > 0 })
+                    {
+                        double a = r[0] / 10.0;
+                        SetMonitor(() =>
+                        {
+                            _monCurrentA = a;
+                            OnPropertyChanged(nameof(MonitorCurrentText));
+                        });
+                    }
+                    break;
+                }
+                case 1:
+                {
+                    var r = await _serial.ReadHoldingRegistersAsync(0x0B1B, 1, ct); // H0B-27 模块温度 ℃
+                    if (r is { Length: > 0 })
+                    {
+                        int t = unchecked((short)r[0]);
+                        SetMonitor(() =>
+                        {
+                            _monTempC = t;
+                            OnPropertyChanged(nameof(MonitorTempText));
+                        });
+                    }
+                    break;
+                }
+                case 2:
+                {
+                    var r = await _serial.ReadHoldingRegistersAsync(0x0B0C, 1, ct); // H0B-12 平均负载率 %
+                    if (r is { Length: > 0 })
+                    {
+                        int p = unchecked((short)r[0]);
+                        SetMonitor(() =>
+                        {
+                            _monLoadPercent = p;
+                            OnPropertyChanged(nameof(MonitorLoadText));
+                        });
+                    }
+                    break;
+                }
+                case 3:
+                {
+                    var r = await _serial.ReadHoldingRegistersAsync(0x0B03, 1, ct); // H0B-03 DI 状态
+                    if (r is { Length: > 0 })
+                    {
+                        int v = r[0];
+                        SetMonitor(() =>
+                        {
+                            _monDi = v;
+                            OnPropertyChanged(nameof(MonitorDiText));
+                        });
+                    }
+                    break;
+                }
+                default:
+                {
+                    var r = await _serial.ReadHoldingRegistersAsync(0x0B05, 1, ct); // H0B-05 DO 状态
+                    if (r is { Length: > 0 })
+                    {
+                        int v = r[0];
+                        SetMonitor(() =>
+                        {
+                            _monDo = v;
+                            OnPropertyChanged(nameof(MonitorDoText));
+                        });
+                    }
+
+                    var f = await _serial.ReadHoldingRegistersAsync(
+                        (ushort)Config.Drive.FaultCodeRegister, 1, ct); // H0B-34 故障码
+                    if (f is { Length: > 0 })
+                    {
+                        int code = f[0];
+                        SetMonitor(() =>
+                        {
+                            _monFaultCode = code;
+                            OnPropertyChanged(nameof(MonitorFaultText));
+                        });
+                    }
+                    break;
+                }
+            }
         }
 
         /// <summary>
@@ -1057,7 +1196,12 @@ namespace Testbench.ViewModels
             else
             {
                 await EnterSpeedModeAsync(CancellationToken.None);
-                await WriteSpeedSetAsync(TargetSpeedRpm, CancellationToken.None);
+
+                // 使能后必须静止：方向位清零、速度给定先写 0，
+                // 只有操作员点「正转 / 反转」才下发目标转速开始转动。
+                _direction = 0;
+                OnPropertyChanged(nameof(DirectionText));
+                await WriteSpeedSetAsync(0, CancellationToken.None);
             }
 
             IsEnabled = true;
@@ -1097,7 +1241,7 @@ namespace Testbench.ViewModels
             string tail = vdiMode ? "。" : "；使能由现场 DI 开关控制（S-ON 需闭合）。";
 
             Status(Mode == RunMode.Towing
-                ? $"使能成功：目标 {TargetSpeedKmh:F1} km/h（{TargetSpeedRpm:F0} rpm）{tail}"
+                ? $"使能成功：已励磁待命，点「正转 / 反转」开始转动（目标 {TargetSpeedKmh:F1} km/h = {TargetSpeedRpm:F0} rpm）{tail}"
                 : $"使能成功：被拖行模式，阻力矩 {DragTorqueNm:F1} N·m{tail}", OkBrush);
         }
 
@@ -1189,7 +1333,6 @@ namespace Testbench.ViewModels
         private async Task ApplyDirectionAsync(int direction, bool resendSpeed)
         {
             _direction = direction;
-            IsEnabled = true;
             OnPropertyChanged(nameof(DirectionText));
 
             if (!Simulation)
@@ -1205,9 +1348,11 @@ namespace Testbench.ViewModels
                 }
             }
 
-            Status(direction == 1
-                ? $"正转运行：{TargetSpeedKmh:F1} km/h（{TargetSpeedRpm:F0} rpm）。"
-                : $"反转运行：{TargetSpeedKmh:F1} km/h（{TargetSpeedRpm:F0} rpm）。", OkBrush);
+            Status(resendSpeed
+                ? (direction == 1
+                    ? $"正转运行：{TargetSpeedKmh:F1} km/h（{TargetSpeedRpm:F0} rpm）。"
+                    : $"反转运行：{TargetSpeedKmh:F1} km/h（{TargetSpeedRpm:F0} rpm）。")
+                : $"已选定{(direction == 1 ? "正转" : "反转")}方向，请先点「使能」后才会转动。", OkBrush);
         }
 
         private async Task StopAsync()
@@ -1248,7 +1393,9 @@ namespace Testbench.ViewModels
                 else
                 {
                     await EnterSpeedModeAsync(CancellationToken.None);
-                    await WriteSpeedSetAsync(TargetSpeedRpm, CancellationToken.None);
+                    _direction = 0;
+                    OnPropertyChanged(nameof(DirectionText));
+                    await WriteSpeedSetAsync(0, CancellationToken.None);
                 }
 
                 await WriteControlWordAsync(CancellationToken.None);
@@ -1274,7 +1421,7 @@ namespace Testbench.ViewModels
 
             if (Mode == RunMode.Towing)
             {
-                if (!Simulation && IsEnabled) await WriteSpeedSetAsync(TargetSpeedRpm, CancellationToken.None);
+                if (!Simulation && IsEnabled && _direction != 0) await WriteSpeedSetAsync(TargetSpeedRpm, CancellationToken.None);
                 Log.Information("应用设定：拖行 {Kmh:F1} km/h = {Rpm:F0} rpm，滚筒 Ø{D:F0} mm，使能={Enabled}",
                     TargetSpeedKmh, TargetSpeedRpm, RollerDiameterMm, IsEnabled);
                 Status($"已应用：{TargetSpeedKmh:F1} km/h = {TargetSpeedRpm:F0} rpm（滚筒 Ø{RollerDiameterMm:F0} mm）。", OkBrush);
@@ -1515,6 +1662,7 @@ namespace Testbench.ViewModels
             // SV630P 的正反转由速度给定的正负号决定，没有独立的方向寄存器。
             if (_direction == 2) rpm = -Math.Abs(rpm);
             else if (_direction == 1) rpm = Math.Abs(rpm);
+            else rpm = 0;  // 未选转向：保持 0，等操作员点正转/反转
             return WriteSpeedSetAsync(rpm, ct);
         }
 
@@ -1777,7 +1925,11 @@ namespace Testbench.ViewModels
 
                 if (Mode == RunMode.Towing)
                 {
-                    targetRpm = IsEnabled ? (_speedOverrideActive ? 0 : (_direction == 2 ? -TargetSpeedRpm : TargetSpeedRpm)) : 0;
+                    targetRpm = IsEnabled
+                        ? (_speedOverrideActive || _direction == 0
+                            ? 0
+                            : (_direction == 2 ? -TargetSpeedRpm : TargetSpeedRpm))
+                        : 0;
                     targetTorquePercent = IsEnabled
                         ? 6 + 4 * Math.Sin(_simPhase) + _random.NextDouble() * 1.5
                         : 0;

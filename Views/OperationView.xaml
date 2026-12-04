@@ -601,6 +601,99 @@
                             </StackPanel>
                         </Border>
                     </Expander>
+
+                    <!--  电机实时监测（连按 5 次 Ctrl 显示）  -->
+                    <Border
+                        Margin="0,0,0,10"
+                        Style="{StaticResource XCard}"
+                        Visibility="{Binding AdvancedVisible, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource SectionTitle}" Text="电机实时监测（驱动器内部量）" />
+                            <TextBlock
+                                Margin="0,6,0,0"
+                                Style="{StaticResource XHint}"
+                                Text="H0B 组，约 1 s 刷新一遍。连按 5 次 Ctrl 显示 / 隐藏。" />
+
+                            <UniformGrid Margin="0,10,0,0" Columns="2">
+                                <StackPanel Margin="0,0,8,10">
+                                    <TextBlock Style="{StaticResource XCaption}" Text="母线电压" />
+                                    <TextBlock
+                                        Margin="0,2,0,0"
+                                        FontSize="16"
+                                        FontWeight="SemiBold"
+                                        Text="{Binding BusVoltageText}" />
+                                </StackPanel>
+                                <StackPanel Margin="0,0,0,10">
+                                    <TextBlock Style="{StaticResource XCaption}" Text="相电流有效值" />
+                                    <TextBlock
+                                        Margin="0,2,0,0"
+                                        FontSize="16"
+                                        FontWeight="SemiBold"
+                                        Text="{Binding MonitorCurrentText}" />
+                                </StackPanel>
+                                <StackPanel Margin="0,0,8,10">
+                                    <TextBlock Style="{StaticResource XCaption}" Text="模块温度" />
+                                    <TextBlock
+                                        Margin="0,2,0,0"
+                                        FontSize="16"
+                                        FontWeight="SemiBold"
+                                        Text="{Binding MonitorTempText}" />
+                                </StackPanel>
+                                <StackPanel Margin="0,0,0,10">
+                                    <TextBlock Style="{StaticResource XCaption}" Text="平均负载率" />
+                                    <TextBlock
+                                        Margin="0,2,0,0"
+                                        FontSize="16"
+                                        FontWeight="SemiBold"
+                                        Text="{Binding MonitorLoadText}" />
+                                </StackPanel>
+                                <StackPanel Margin="0,0,8,10">
+                                    <TextBlock Style="{StaticResource XCaption}" Text="速度指令" />
+                                    <TextBlock
+                                        Margin="0,2,0,0"
+                                        FontSize="14"
+                                        Text="{Binding MonitorSpeedCmdText}" />
+                                </StackPanel>
+                                <StackPanel Margin="0,0,0,10">
+                                    <TextBlock Style="{StaticResource XCaption}" Text="实际转速" />
+                                    <TextBlock
+                                        Margin="0,2,0,0"
+                                        FontSize="14"
+                                        Text="{Binding ActualSpeedRpm, StringFormat={}{0:F0} rpm}" />
+                                </StackPanel>
+                                <StackPanel Margin="0,0,8,10">
+                                    <TextBlock Style="{StaticResource XCaption}" Text="内部转矩指令" />
+                                    <TextBlock
+                                        Margin="0,2,0,0"
+                                        FontSize="14"
+                                        Text="{Binding ActualTorquePercent, StringFormat={}{0:F1} %}" />
+                                </StackPanel>
+                                <StackPanel Margin="0,0,0,10">
+                                    <TextBlock Style="{StaticResource XCaption}" Text="故障码 H0B.34" />
+                                    <TextBlock
+                                        Margin="0,2,0,0"
+                                        FontSize="14"
+                                        Text="{Binding MonitorFaultText}" />
+                                </StackPanel>
+                                <StackPanel Margin="0,0,8,0">
+                                    <TextBlock Style="{StaticResource XCaption}" Text="DI 输入状态 H0B.03" />
+                                    <TextBlock
+                                        Margin="0,2,0,0"
+                                        FontFamily="Consolas"
+                                        FontSize="13"
+                                        Text="{Binding MonitorDiText}" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource XCaption}" Text="DO 输出状态 H0B.05" />
+                                    <TextBlock
+                                        Margin="0,2,0,0"
+                                        FontFamily="Consolas"
+                                        FontSize="13"
+                                        Text="{Binding MonitorDoText}" />
+                                </StackPanel>
+                            </UniformGrid>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </ScrollViewer>
 
