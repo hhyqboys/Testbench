@@ -6,6 +6,7 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:icon="http://metro.mahapps.com/winfx/xaml/iconpacks"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:views="clr-namespace:Testbench.Views"
     d:DesignHeight="860"
     d:DesignWidth="1320"
     mc:Ignorable="d">
@@ -813,75 +814,34 @@
                     Grid.Row="1"
                     Margin="0,12,0,0"
                     Style="{StaticResource XCard}">
-                    <Grid Height="176">
+                    <Grid Height="236">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
                         <DockPanel>
                             <TextBlock Style="{StaticResource SectionTitle}" Text="实时趋势" />
-                            <StackPanel
-                                Margin="14,0,0,0"
-                                Orientation="Horizontal"
-                                VerticalAlignment="Center">
-                                <Rectangle
-                                    Width="14"
-                                    Height="3"
-                                    Margin="0,0,5,0"
-                                    VerticalAlignment="Center"
-                                    Fill="{StaticResource Brush.Accent}"
-                                    RadiusX="1.5"
-                                    RadiusY="1.5" />
-                                <TextBlock Style="{StaticResource XCaption}" Text="线速度" />
-                                <Rectangle
-                                    Width="14"
-                                    Height="3"
-                                    Margin="12,0,5,0"
-                                    VerticalAlignment="Center"
-                                    Fill="{StaticResource Brush.Torque}"
-                                    RadiusX="1.5"
-                                    RadiusY="1.5" />
-                                <TextBlock Style="{StaticResource XCaption}" Text="转矩 %" />
-                            </StackPanel>
+                            <TextBlock
+                                Margin="12,0,0,0"
+                                VerticalAlignment="Center"
+                                Style="{StaticResource XHint}"
+                                Text="各曲线独立自动量程 · 鼠标移到图上查看该点数值" />
                         </DockPanel>
 
                         <Border
                             Grid.Row="1"
-                            Margin="0,10,0,0"
+                            Margin="0,8,0,0"
                             Background="#FBFCFE"
                             BorderBrush="#EDF1F7"
                             BorderThickness="1"
                             CornerRadius="8"
                             ClipToBounds="True">
-                            <Grid>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="*" />
-                                    <RowDefinition Height="*" />
-                                    <RowDefinition Height="*" />
-                                    <RowDefinition Height="*" />
-                                </Grid.RowDefinitions>
-                                <Border Grid.Row="0" BorderBrush="#EDF1F7" BorderThickness="0,0,0,1" />
-                                <Border Grid.Row="1" BorderBrush="#EDF1F7" BorderThickness="0,0,0,1" />
-                                <Border Grid.Row="2" BorderBrush="#EDF1F7" BorderThickness="0,0,0,1" />
-                                <Border Grid.Row="3" BorderBrush="#EDF1F7" BorderThickness="0,0,0,1" />
-
-                                <Polyline
-                                    Margin="6"
-                                    IsHitTestVisible="False"
-                                    Points="{Binding TorqueTrendPoints}"
-                                    Stroke="{StaticResource Brush.Torque}"
-                                    StrokeDashArray="3 3"
-                                    StrokeThickness="1.6"
-                                    Stretch="Fill" />
-                                <Polyline
-                                    Margin="6"
-                                    IsHitTestVisible="False"
-                                    Points="{Binding SpeedTrendPoints}"
-                                    Stroke="{StaticResource Brush.Accent}"
-                                    StrokeLineJoin="Round"
-                                    StrokeThickness="2.2"
-                                    Stretch="Fill" />
-                            </Grid>
+                            <views:TrendChart
+                                Margin="2"
+                                CurrentData="{Binding TrendCurrentData}"
+                                SpeedData="{Binding TrendSpeedData}"
+                                TorqueData="{Binding TrendTorqueData}"
+                                VoltageData="{Binding TrendVoltData}" />
                         </Border>
                     </Grid>
                 </Border>

@@ -41,7 +41,6 @@ namespace Testbench.ViewModels
         private long _commOk;
         private long _commFail;
 
-        private double _speedScale = 60;
         private int _direction;
 
         /// <summary>换向减速过程中为 true，控制循环暂停下发速度，避免与减速指令打架。</summary>
@@ -464,21 +463,37 @@ namespace Testbench.ViewModels
             private set => SetField(ref _commQuality, value);
         }
 
-        private readonly List<double> _speedHistory = new List<double>(TREND_CAPACITY);
-        private readonly List<double> _torqueHistory = new List<double>(TREND_CAPACITY);
+        private readonly List<double> _trendSpeed = new List<double>(TREND_CAPACITY);
+        private readonly List<double> _trendTorque = new List<double>(TREND_CAPACITY);
+        private readonly List<double> _trendVolt = new List<double>(TREND_CAPACITY);
+        private readonly List<double> _trendCurrent = new List<double>(TREND_CAPACITY);
 
-        private PointCollection _speedTrendPoints = new PointCollection();
-        public PointCollection SpeedTrendPoints
+        private double[] _trendSpeedData = Array.Empty<double>();
+        public double[] TrendSpeedData
         {
-            get => _speedTrendPoints;
-            private set => SetField(ref _speedTrendPoints, value);
+            get => _trendSpeedData;
+            private set => SetField(ref _trendSpeedData, value);
         }
 
-        private PointCollection _torqueTrendPoints = new PointCollection();
-        public PointCollection TorqueTrendPoints
+        private double[] _trendTorqueData = Array.Empty<double>();
+        public double[] TrendTorqueData
         {
-            get => _torqueTrendPoints;
-            private set => SetField(ref _torqueTrendPoints, value);
+            get => _trendTorqueData;
+            private set => SetField(ref _trendTorqueData, value);
+        }
+
+        private double[] _trendVoltData = Array.Empty<double>();
+        public double[] TrendVoltData
+        {
+            get => _trendVoltData;
+            private set => SetField(ref _trendVoltData, value);
+        }
+
+        private double[] _trendCurrentData = Array.Empty<double>();
+        public double[] TrendCurrentData
+        {
+            get => _trendCurrentData;
+            private set => SetField(ref _trendCurrentData, value);
         }
 
         // ==================== 报文日志 ====================
@@ -1983,32 +1998,22 @@ namespace Testbench.ViewModels
         // ==================== 趋势 ====================
         private void UpdateTrend()
         {
-            double maxSpeed = Math.Max(10, Math.Ceiling(Math.Abs(ActualSpeedKmh) * 1.2 / 10) * 10);
-            if (maxSpeed > _speedScale * 1.5 || maxSpeed < _speedScale * 0.4) _speedScale = maxSpeed;
+            Push(_trendSpeed, ActualSpeedKmh);
+            Push(_trendTorque, ActualTorquePercent);
+            Push(_trendVolt, _busVoltageVolts);
+            Push(_trendCurrent, _monCurrentA);
 
-            Push(_speedHistory, 100 - Math.Clamp(ActualSpeedKmh / _speedScale, 0, 1) * 100);
-            Push(_torqueHistory, 50 - Math.Clamp(ActualTorquePercent / 150.0, -1, 1) * 50);
-
-            SpeedTrendPoints = BuildPoints(_speedHistory);
-            TorqueTrendPoints = BuildPoints(_torqueHistory);
+            TrendSpeedData = _trendSpeed.ToArray();
+            TrendTorqueData = _trendTorque.ToArray();
+            TrendVoltData = _trendVolt.ToArray();
+            TrendCurrentData = _trendCurrent.ToArray();
         }
 
         private static void Push(List<double> history, double value)
         {
+            if (double.IsNaN(value) || double.IsInfinity(value)) value = 0;
             history.Add(value);
             if (history.Count > TREND_CAPACITY) history.RemoveAt(0);
-        }
-
-        private static PointCollection BuildPoints(List<double> history)
-        {
-            var points = new PointCollection(history.Count);
-            int n = history.Count;
-            for (int i = 0; i < n; i++)
-            {
-                double x = n > 1 ? i * 100.0 / (n - 1) : 0;
-                points.Add(new Point(x, history[i]));
-            }
-            return points;
         }
 
         // ==================== 报文 ====================
